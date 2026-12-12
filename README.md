@@ -108,22 +108,39 @@ on Windows):
 ```
 
 ```
-[high] ◊ Rigare AI Agent Opus 5
+[high] ▊ ● Rigare AI Agent 稼働中 v11.2.0 ● A.Name │ Opus 5
   ●Enterprise │ my-project
-🔧 MCP ●my-server │ Rigare AI Agent v11.1.6 ●mcp.your-host.example(local)
-  CTX:79% │ $12.34 │ Rate:38%
-💻 CPU:10% RAM:6.7/8G DISK:120G
+🔧 MCP ●my-server │ Rigare AI Agent v11.2.0 ●mcp.your-host.example(local)
+  RAAI ●3時間前 │ 残383日 │ TOOLS:12 │ CTX:79% │ $12.34 │ Rate:38%
+💻 CPU:10% RAM:6.7/8G DISK:120G 47°C
 ```
 
-Line by line: thinking effort and model; plan and working folder; MCP servers (● running /
-○ not running) and this device; the session figures Claude Code reports (context used, spend,
-rate limit); and the machine itself.
+Line by line:
+
+1. Thinking effort, run state, product and version, user, Claude model.
+   Run state is measured, not assumed: **稼働中** (green) the MCP server process is up,
+   **待機** (yellow) this device is activated but the server is not running,
+   **停止** (red) no device is activated here.
+   The user name comes from `git config --global user.name`, then the OS full name,
+   then the OS user name.
+2. Plan and working folder.
+3. MCP servers (● running / ○ not running) and this device.
+4. `RAAI` how long since this client last served an MCP tool call; days left on the
+   subscription; the number of tools the gateway offers; then the session figures Claude Code
+   reports (context used, spend, rate limit).
+5. The machine itself.
 
 It reads only local files and the data Claude Code hands it — **no network call**, so it never
 polls the gateway. CPU is a delta between refreshes, so it appears from the second refresh on.
-The plan comes from a small local note written by `raa subscription`; without it the plan is
-omitted. CPU temperature is shown only where it can be read without elevated privileges
-(Linux `/sys/class/thermal`, or macOS with `osx-cpu-temp` installed) — no guessed value is shown.
+Plan, `RAAI` and `TOOLS` come from small local notes written by `raa subscription` and by the
+MCP server as it serves calls; without those notes the fields are omitted rather than guessed.
+
+CPU temperature: macOS has no public API for it without elevated privileges, so a small
+bundled Swift helper (`client/system/raa_mac_temp.swift`) reads the sensors through IOKit.
+It is compiled once in the background on first run and cached under the client home, so the
+temperature appears from the second refresh on. Without `swiftc` (Xcode Command Line Tools)
+nothing is built and no temperature is shown. On Linux it is read from `/sys/class/thermal`.
+No value is ever guessed.
 
 Inside a project that has a local install under `.raa-runtime/.raa-client`, it shows that
 registration (●host + `(local)`) rather than the global `~/.raa-client`.

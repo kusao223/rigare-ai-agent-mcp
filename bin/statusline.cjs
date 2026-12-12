@@ -11,7 +11,7 @@
  * ネットワークには一切出ない (ローカルのファイルを読むだけ)。
  * 何が失敗しても statusLine を壊さないよう、全て握りつぶして素の出力を返す。
  */
-const { spawnSync } = require('node:child_process');
+const { spawnSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -235,8 +235,35 @@ function diskFreeGiB(dir) {
   try { const s = fs.statfsSync(dir || os.homedir()); return (s.bavail * s.bsize) / 1024 ** 3; }
   catch { return null; }
 }
+// macOS 用の温度ヘルパー。初回だけ裏でビルドし、以降はそのバイナリを使う。
+// macOS には権限なしに CPU 温度を読む公開 API が無く、IOKit の非公開シンボルを
+// 叩く小さな Swift を同梱している (client/system/raa_mac_temp.swift)。
+// ビルド中は温度を出さない (CPU% と同じく 2 回目以降から出る)。
+// swiftc が無い端末では何も起きず、温度は出ないままになる。
+function macTempBinary(dir) {
+  try {
+    const bin = path.join(clientHome(dir), 'bin', 'raa-mac-temp');
+    if (fs.existsSync(bin)) return bin;
+    const src = path.join(PKG_ROOT, 'client', 'system', 'raa_mac_temp.swift');
+    if (!fs.existsSync(src)) return null;
+    const marker = bin + '.building';
+    try {   // 直近 5 分以内に始めたビルドが居るなら重ねて起動しない
+      if (Date.now() - fs.statSync(marker).mtimeMs < 5 * 60 * 1000) return null;
+    } catch {}
+    if (!which('swiftc')) return null;
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.writeFileSync(marker, String(process.pid));
+    const q = (v) => JSON.stringify(v);
+    const child = spawn('/bin/sh',
+      ['-c', `swiftc -O -o ${q(bin)} ${q(src)} >/dev/null 2>&1; rm -f ${q(marker)}`],
+      { detached: true, stdio: 'ignore' });
+    child.unref();
+  } catch { /* ビルドできなくても statusline は動く */ }
+  return null;
+}
+
 // CPU 温度: 権限なしで取れる環境だけ。取れなければ出さない。
-function tempC() {
+function tempC(dir) {
   try {
     if (process.platform === 'linux') {
       for (const z of fs.readdirSync('/sys/class/thermal')) {
@@ -245,7 +272,9 @@ function tempC() {
         if (v > 1000) return Math.round(v / 1000);
       }
     } else if (process.platform === 'darwin') {
-      const r = spawnSync('osx-cpu-temp', [], { encoding: 'utf8', timeout: 1500 });
+      const bin = macTempBinary(dir) || which('osx-cpu-temp');
+      if (!bin) return null;
+      const r = spawnSync(bin, [], { encoding: 'utf8', timeout: 2000 });
       if (r.status === 0) { const v = parseFloat(r.stdout); if (isFinite(v) && v > 0) return Math.round(v); }
     }
   } catch { /* 取れない */ }
@@ -259,10 +288,69 @@ function systemLine(dir) {
   parts.push(`${heat(m.pct, 70, 90)}RAM:${m.used.toFixed(1)}/${Math.round(m.total)}G${C.off}`);
   const d = diskFreeGiB(dir);
   if (d !== null) parts.push(`${d < 10 ? C.red : C.dim}DISK:${Math.round(d)}G${C.off}`);
-  const t = tempC();
+  const t = tempC(dir);
   if (t !== null) parts.push(`${heat(t, 75, 90)}${t}\u00b0C${C.off}`);
   return parts.length ? '\u{1f4bb} ' + parts.join(' ') : null;
 }
+// 稼働状態。MCP サーバーが動いていれば「稼働中」、登録済みで止まっていれば「待機」、
+// 端末未登録なら「停止」。pgrep の実測なので、落ちていればそのまま出る。
+function runState(dir) {
+  const d = device(dir);
+  // device() は未登録でも {ok:false} を返す。null 判定では停止を取りこぼす。
+  if (!d || !d.ok) return { label: '停止', color: C.red, mark: '\u26aa' };
+  const running = mcpServers(dir).some(mcpAlive);
+  return running
+    ? { label: '稼働中', color: C.green, mark: '\u25cf' }
+    : { label: '待機',   color: C.yellow, mark: '\u26aa' };
+}
+
+// 表示名。git の設定 → OS のフルネーム → OS のユーザー名 の順に探す。
+function userName() {
+  try {
+    const r = spawnSync('git', ['config', '--global', 'user.name'], { encoding: 'utf8', timeout: 1200 });
+    const n = String(r.stdout || '').trim();
+    if (n) return n;
+  } catch {}
+  try {
+    const u = os.userInfo();
+    const full = String(u.gecos || '').split(',')[0].trim();
+    return full || u.username;
+  } catch {}
+  return null;
+}
+
+// 稼働記録 (client が MCP を使うたびに書く) と契約の控えから 4 行目を組む
+function activity(dir) {
+  return readJson(path.join(clientHome(dir), 'activity.json')) || {};
+}
+function ago(sec) {
+  const d = Math.max(0, Math.floor(Date.now() / 1000) - sec);
+  if (d < 60) return '今';
+  if (d < 3600) return `${Math.floor(d / 60)}分前`;
+  if (d < 86400) return `${Math.floor(d / 3600)}時間前`;
+  return `${Math.floor(d / 86400)}日前`;
+}
+function raaMetrics(dir) {
+  const out = [];
+  const act = activity(dir);
+  const last = num(act.last_tool_at);
+  if (last !== null) {
+    // 1 日以上使っていなければ黄、それより新しければ緑
+    const stale = Date.now() / 1000 - last > 86400;
+    out.push(`${C.dim}RAAI${C.off} ${stale ? C.yellow : C.green}\u25cf${ago(last)}${C.off}`);
+  }
+  const sub = readJson(path.join(clientHome(dir), 'subscription.json'));
+  const exp = sub && num(sub.expires_at);
+  if (exp !== null && exp !== undefined) {
+    const days = Math.floor((exp - Date.now() / 1000) / 86400);
+    const col = days <= 0 ? C.red : days <= 30 ? C.yellow : C.dim;
+    out.push(`${col}${days > 0 ? `残${days}日` : '期限切れ'}${C.off}`);
+  }
+  const tools = num(act.tool_count);
+  if (tools !== null) out.push(`${C.dim}TOOLS:${tools}${C.off}`);
+  return out;
+}
+
 // 契約プラン: ネットワークに出ず、クライアントが残したローカルの控えだけを読む
 function planLabel(dir) {
   const base = clientHome(dir);
@@ -319,12 +407,17 @@ function main(payload) {
     const sep = ` ${C.dim}│${C.off} `;
     const lines = [];
 
-    // 1 行目: 思考設定 / 製品名 / モデル
+    // 1 行目: 思考設定 / 稼働状態 / 製品名と版数 / 利用者 / モデル
     const eff = sessionEffort(payload);
+    const st = runState(dir);
+    const who = userName();
     lines.push([
       eff ? `${C.dim}[${eff}]${C.off}` : null,
-      `${C.magenta}\u25ca${C.off} ${C.dim}Rigare AI Agent${C.off}`,
-      sessionModel(payload) ? `${C.blue}${sessionModel(payload)}${C.off}` : null,
+      `${C.magenta}\u258a${C.off}`,
+      `${st.color}${st.mark}${C.off} ${C.dim}Rigare AI Agent${C.off} ${st.color}${st.label}${C.off}`,
+      `${C.cyan}v${PKG.version}${C.off}${tagPending() ? C.yellow + '*' + C.off : ''}`,
+      who ? `${C.green}\u25cf${C.off} ${C.cyan}${who}${C.off}` : null,
+      sessionModel(payload) ? `${C.dim}\u2502${C.off} ${C.blue}${sessionModel(payload)}${C.off}` : null,
     ].filter(Boolean).join(' '));
 
     // 2 行目: 契約プラン / 作業フォルダ
@@ -338,9 +431,9 @@ function main(payload) {
     // 3 行目: MCP サーバー / 端末
     lines.push('\u{1f527} ' + mcpSummary(dir) + sep + seg);
 
-    // 4 行目: セッションの指標 (文脈残量 / 費用 / レート)
-    const pm = payloadMetrics(payload);
-    if (pm.length) lines.push('  ' + pm.join(sep));
+    // 4 行目: RAA の稼働指標 + セッションの指標 (文脈残量 / 費用 / レート)
+    const fourth = raaMetrics(dir).concat(payloadMetrics(payload));
+    if (fourth.length) lines.push('  ' + fourth.join(sep));
 
     // 5 行目: 計算機の状態
     const sys = systemLine(dir);

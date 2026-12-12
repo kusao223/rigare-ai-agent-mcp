@@ -32,6 +32,7 @@ BASE=Path(os.environ.get('MG_CLIENT_HOME',str(Path.home()/'.raa-client'))).expan
 KEY=BASE/'device-private.pem'
 CONFIG=BASE/'config.json'
 SUBSCRIPTION=BASE/'subscription.json'  # statusline が読む契約情報の控え (表示専用)
+ACTIVITY=BASE/'activity.json'          # statusline が読む稼働記録 (表示専用)
 PATH='/v1/mcp/execute'
 DEACTIVATE_PATH='/v1/device/deactivate'
 MAX_WIRE=30000
@@ -397,8 +398,36 @@ def mcp_answer(req):
         # Fail closed when offline / unlicensed, even for initialize.
         return remote_mcp({'jsonrpc':'2.0','id':rid,'method':'initialize','params':req.get('params') or {}})
     if method in ('tools/list','tools/call','ping'):
-        return remote_mcp(req)
+        answer=remote_mcp(req)
+        if method!='ping':note_activity(method,answer)   # ping はホストの死活確認なので稼働とみなさない
+        return answer
     return {'jsonrpc':'2.0','id':rid,'error':{'code':-32601,'message':'unsupported MCP method'}}
+
+def note_activity(method,answer):
+    """MCP を実際に使った時刻と、使えるツール数をローカルに控える。
+
+    statusline はネットワークに出られないので、稼働の鮮度をここから読む。
+    表示専用。失敗しても MCP の応答は止めない。"""
+    try:
+        now=int(time.time())
+        data={}
+        try:data=json.loads(ACTIVITY.read_text(encoding='utf-8'))
+        except Exception:pass
+        if not isinstance(data,dict):data={}
+        if method=='tools/list':
+            tools=((answer or {}).get('result') or {}).get('tools')
+            if isinstance(tools,list):data['tool_count']=len(tools)
+        elif data.get('last_tool_at')==now:
+            return                      # 同じ秒なら書き直さない (無駄な書き込みを避ける)
+        data['last_tool_at']=now
+        BASE.mkdir(parents=True,exist_ok=True)
+        tmp=ACTIVITY.with_suffix('.tmp')
+        tmp.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
+        os.replace(tmp,ACTIVITY)
+        try:os.chmod(ACTIVITY,0o600)
+        except Exception:pass
+    except Exception:
+        pass
 
 def stdio():
     for line in sys.stdin:
