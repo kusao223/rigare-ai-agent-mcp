@@ -470,6 +470,7 @@ def main():
                     help='only delete the local key; the server registration stays active (last resort)')
     sub.add_parser('harden',help='Re-apply owner-only permissions on the local Rigare AI Agent key folder and show the result')
     sub.add_parser('mcp');sub.add_parser('status');sub.add_parser('subscription');tl=sub.add_parser('tools')
+    sub.add_parser('skills',help='List server-held skills for this account. Procedures and pass/fail criteria stay on the server.')
     rp=sub.add_parser('route',help='Local V8 selection preview (no model call, no source upload)')
     rp.add_argument('--claim-kind',required=True,choices=['python_symbol','python_symbol_absent','exact_quote','sha256','json_value','json_consensus'])
     rp.add_argument('--consent-to-both-providers',action='store_true')
@@ -490,7 +491,7 @@ def main():
     a=ap.parse_args()
     migrate_legacy_home()
     try:
-        if a.action in ('mcp','status','tools','call','verify','compare','route','subscription'):ensure_required_skill()
+        if a.action in ('mcp','status','tools','call','verify','compare','route','subscription','skills'):ensure_required_skill()
         if a.action=='activate':
             server=unquoted(a.server,'server');email=unquoted(a.email,'email')
             token=unquoted(a.token,'token') if a.token else ''
@@ -574,6 +575,9 @@ def main():
                 print('検証不能: '+checked['safe_answer'],file=sys.stderr)
                 sys.exit(4)
             raise RuntimeError('verified cloud execution unavailable; no answer released')
+        elif a.action=='skills':
+            # 索引だけを取る。手順の本文と合否の基準はサーバーから返らない。
+            result=tool_call('raa_skill_list')
         elif a.action=='status':result=tool_call('mg_status')
         elif a.action=='subscription':
             result=tool_call('mg_subscription_status')

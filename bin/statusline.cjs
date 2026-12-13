@@ -18,7 +18,10 @@ const path = require('node:path');
 
 const IS_WIN = process.platform === 'win32';
 const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m',
-            red: '\x1b[31m', magenta: '\x1b[35m', blue: '\x1b[34m', off: '\x1b[0m' };
+            red: '\x1b[31m', magenta: '\x1b[35m', blue: '\x1b[34m', off: '\x1b[0m',
+            // 明るい系。暗い灰色 (dim) は区切り記号だけに使い、読む情報には使わない。
+            white: '\x1b[97m', bgreen: '\x1b[92m', bcyan: '\x1b[96m',
+            byellow: '\x1b[93m', bblue: '\x1b[94m', bmagenta: '\x1b[95m' };
 
 // ---- 小道具 ----
 function readJson(file) {
@@ -105,10 +108,10 @@ function segment(dir) {
   if (!PKG.version) return null;
   const star = tagPending() ? C.yellow + '*' + C.off : '';
   const d = device(dir);
-  const scope = d.scope === 'local' ? `${C.dim}(local)${C.off}` : '';
-  const state = d.ok ? `${C.green}●${C.off}${C.dim}${d.label}${C.off}${scope}`
-                     : `${C.yellow}○${C.off}${C.dim}${d.label}${C.off}`;
-  return `${C.dim}Rigare AI Agent${C.off} ${C.cyan}v${PKG.version}${C.off}${star} ${state}`;
+  const scope = d.scope === 'local' ? `${C.bblue}(local)${C.off}` : '';
+  const state = d.ok ? `${C.bgreen}●${C.off}${C.bgreen}${d.label}${C.off}${scope}`
+                     : `${C.byellow}○${C.off}${C.byellow}${d.label}${C.off}`;
+  return `${C.white}Rigare AI Agent${C.off} ${C.bcyan}v${PKG.version}${C.off}${star} ${state}`;
 }
 
 // ---- CCAGI の MCP 表示を実測で補正 ----
@@ -162,7 +165,7 @@ function fixMcpLine(line, dir) {
     if (!srv) return m;
     const up = mcpAlive(srv);
     return (up ? C.green : C.yellow) + (up ? '●' : '○') + C.off
-         + C.dim + srv.name + C.off;
+         + C.bgreen + srv.name + C.off;
   });
 }
 
@@ -182,7 +185,7 @@ function payloadMetrics(payload) {
   const used = num(ctx.used_percentage);
   if (used !== null) out.push(`${heat(used, 70, 90)}CTX:${used}%${C.off}`);
   const cost = num((d.cost || {}).total_cost_usd);
-  if (cost !== null) out.push(`${C.dim}$${cost.toFixed(2)}${C.off}`);
+  if (cost !== null) out.push(`${C.bmagenta}\u0024${cost.toFixed(2)}${C.off}`);
   const rl = ((d.rate_limits || {}).five_hour || {});
   const rate = num(rl.used_percentage);
   if (rate !== null) out.push(`${heat(rate, 60, 85)}Rate:${rate}%${C.off}`);
@@ -287,7 +290,7 @@ function systemLine(dir) {
   const m = memory();
   parts.push(`${heat(m.pct, 70, 90)}RAM:${m.used.toFixed(1)}/${Math.round(m.total)}G${C.off}`);
   const d = diskFreeGiB(dir);
-  if (d !== null) parts.push(`${d < 10 ? C.red : C.dim}DISK:${Math.round(d)}G${C.off}`);
+  if (d !== null) parts.push(`${d < 10 ? C.red : C.bcyan}DISK:${Math.round(d)}G${C.off}`);
   const t = tempC(dir);
   if (t !== null) parts.push(`${heat(t, 75, 90)}${t}\u00b0C${C.off}`);
   return parts.length ? '\u{1f4bb} ' + parts.join(' ') : null;
@@ -337,17 +340,17 @@ function raaMetrics(dir) {
   if (last !== null) {
     // 1 日以上使っていなければ黄、それより新しければ緑
     const stale = Date.now() / 1000 - last > 86400;
-    out.push(`${C.dim}RAAI${C.off} ${stale ? C.yellow : C.green}\u25cf${ago(last)}${C.off}`);
+    out.push(`${C.white}RAAI${C.off} ${stale ? C.byellow : C.bgreen}\u25cf${ago(last)}${C.off}`);
   }
   const sub = readJson(path.join(clientHome(dir), 'subscription.json'));
   const exp = sub && num(sub.expires_at);
   if (exp !== null && exp !== undefined) {
     const days = Math.floor((exp - Date.now() / 1000) / 86400);
-    const col = days <= 0 ? C.red : days <= 30 ? C.yellow : C.dim;
+    const col = days <= 0 ? C.red : days <= 30 ? C.byellow : C.bgreen;
     out.push(`${col}${days > 0 ? `残${days}日` : '期限切れ'}${C.off}`);
   }
   const tools = num(act.tool_count);
-  if (tools !== null) out.push(`${C.dim}TOOLS:${tools}${C.off}`);
+  if (tools !== null) out.push(`${C.bcyan}TOOLS:${tools}${C.off}`);
   return out;
 }
 
@@ -380,12 +383,48 @@ function sessionEffort(payload) {
 // CCAGI が無いときは MCP サーバー一覧を自前で描く (稼働=緑● / 停止=黄○)
 function mcpSummary(dir) {
   const servers = mcpServers(dir);
-  if (!servers.length) return `${C.dim}MCP (なし)${C.off}`;
-  return `${C.dim}MCP${C.off} ` + servers.map(srv => {
+  if (!servers.length) return `${C.byellow}MCP (なし)${C.off}`;
+  return `${C.white}MCP${C.off} ` + servers.map(srv => {
     const up = mcpAlive(srv);
-    return `${up ? C.green : C.yellow}${up ? '\u25cf' : '\u25cb'}${C.off}${C.dim}${srv.name}${C.off}`;
+    return `${up ? C.bgreen : C.byellow}${up ? '\u25cf' : '\u25cb'}${C.off}${up ? C.bgreen : C.byellow}${srv.name}${C.off}`;
   }).join(' ');
 }
+// ---- プロジェクトの根を求める ----
+// 子フォルダ (配布物のチェックアウト等) で起動していても、案件の根を表示する。
+// 目印は「案件単位で置かれるもの」に限る。.git や package.json は
+// 子のリポジトリにも在るため根の判定に使わない。
+// HOME 直下 (~/.claude) を根と誤認しないよう、HOME に達したら打ち切る。
+const ROOT_MARKS = ['.mcp.json', '.raa-runtime', 'CLAUDE.md', '.claude'];
+
+function projectRoot(dir) {
+  try {
+    const home = os.homedir();
+    let cur = path.resolve(dir || process.cwd());
+    let found = null;
+    for (let i = 0; i < 24; i++) {
+      if (cur === home) break;                       // HOME 以上は案件ではない
+      if (ROOT_MARKS.some(m => fs.existsSync(path.join(cur, m)))) found = cur;
+      const up = path.dirname(cur);
+      if (up === cur) break;
+      cur = up;                                      // 外側ほど優先 (最も高い階層が根)
+    }
+    return found || path.resolve(dir || process.cwd());
+  } catch { return dir; }
+}
+
+// 画面に出すフォルダ名。根の名前を出し、下位にいるときだけ相対位置を添える。
+function placeLabel(dir) {
+  if (!dir) return null;
+  const root = projectRoot(dir);
+  const name = path.basename(root);
+  let rel = '';
+  try {
+    const r = path.relative(root, path.resolve(dir));
+    if (r && !r.startsWith('..')) rel = `${C.dim}/${r}${C.off}`;
+  } catch { /* 相対化できなければ根だけ出す */ }
+  return `${C.bcyan}${name}${C.off}${rel}`;
+}
+
 function insideProject(dir) {
   if (!PROJECT_ROOT) return true;           // 配布版 (チェックアウトでない) は常に表示
   try {
@@ -412,24 +451,24 @@ function main(payload) {
     const st = runState(dir);
     const who = userName();
     lines.push([
-      eff ? `${C.dim}[${eff}]${C.off}` : null,
+      eff ? `${C.bblue}[${eff}]${C.off}` : null,
       `${C.magenta}\u258a${C.off}`,
-      `${st.color}${st.mark}${C.off} ${C.dim}Rigare AI Agent${C.off} ${st.color}${st.label}${C.off}`,
-      `${C.cyan}v${PKG.version}${C.off}${tagPending() ? C.yellow + '*' + C.off : ''}`,
-      who ? `${C.green}\u25cf${C.off} ${C.cyan}${who}${C.off}` : null,
-      sessionModel(payload) ? `${C.dim}\u2502${C.off} ${C.blue}${sessionModel(payload)}${C.off}` : null,
+      `${st.color}${st.mark}${C.off} ${C.white}Rigare AI Agent${C.off} ${st.color}${st.label}${C.off}`,
+      `${C.bcyan}v${PKG.version}${C.off}${tagPending() ? C.byellow + '*' + C.off : ''}`,
+      who ? `${C.bgreen}\u25cf${C.off} ${C.bcyan}${who}${C.off}` : null,
+      sessionModel(payload) ? `${C.dim}\u2502${C.off} ${C.bblue}${sessionModel(payload)}${C.off}` : null,
     ].filter(Boolean).join(' '));
 
     // 2 行目: 契約プラン / 作業フォルダ
     const plan = planLabel(dir);
     const second = [
-      plan ? `${C.green}\u25cf${C.off}${C.green}${plan}${C.off}` : null,
-      dir ? `${C.cyan}${path.basename(dir)}${C.off}` : null,
+      plan ? `${C.bgreen}\u25cf${C.off}${C.bgreen}${plan}${C.off}` : null,
+      dir ? placeLabel(dir) : null,
     ].filter(Boolean);
     if (second.length) lines.push('  ' + second.join(sep));
 
     // 3 行目: MCP サーバー / 端末
-    lines.push('\u{1f527} ' + mcpSummary(dir) + sep + seg);
+    lines.push('\u{1f527} ' + mcpSummary(dir));   // 版数は 1 行目にあるので重ねない
 
     // 4 行目: RAA の稼働指標 + セッションの指標 (文脈残量 / 費用 / レート)
     const fourth = raaMetrics(dir).concat(payloadMetrics(payload));
@@ -443,9 +482,8 @@ function main(payload) {
   }
   const lines = base.split('\n');
   const i = lines.findIndex(l => l.includes('MCP'));
-  if (i >= 0) lines[i] = fixMcpLine(lines[i], sessionDir(payload)).replace(/\s+$/, '')
-    + ` ${C.dim}·${C.off} ` + seg;
-  else lines.push('  ' + seg);
+  // 版数・接続先を MCP 行へ重ねて出さない (利用者指示 2026-12-14)。
+  if (i >= 0) lines[i] = fixMcpLine(lines[i], sessionDir(payload)).replace(/\s+$/, '');
   return lines.join('\n');
 }
 

@@ -78,6 +78,7 @@ if (!args.length || args[0] === '--help') {
     + '\n  raa deactivate  # release this device on the server and delete the local key'
     + '\n  raa harden  # re-apply owner-only permissions on the local key folder'
     + '\n  raa init    # install the "Rigare AI Agent で作業を開始します。" declaration hooks into this project'
+    + '\n  raa skills  # list the skills your plan includes (--write writes .claude/skills stubs)'
     + '\n  raa upgrade # update to the newest published version (same as raa-upgrade)'
     + '\n  raa status | tools | mcp | verify | compare | subscription'
     + '\n  Supported: Windows / macOS / Linux, Node >= ' + NODE_MIN);
@@ -126,6 +127,11 @@ if (!args.length || args[0] === '--help') {
   console.log('Rigare AI Agent: ' + (a || b ? 'installed' : 'already present') + ' the work-start declaration hooks');
   console.log('  settings: ' + file);
   console.log('  次に Claude Code をこのフォルダで開き直すと、毎ターン宣言が入ります。');
+} else if (args[0] === 'skills') {
+  // 索引はサーバーから取る。手順の本文と合否の基準は返らない (サーバー側に保持)。
+  requireNode();
+  if (!fs.existsSync(venvPython)) { console.error('Run raa setup first.'); process.exit(1); }
+  require('./skills-sync.cjs')(args.slice(1), venvPython);
 } else {
   requireNode();
   if (!fs.existsSync(venvPython)) { console.error('Run raa setup first.'); process.exit(1); }
