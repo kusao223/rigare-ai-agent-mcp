@@ -10,10 +10,16 @@
  *
  *   raa skills            索引を表示する
  *   raa skills --write    .claude/skills/ にスタブを書き出す
+ *   raa skills --write --global   ~/.claude/skills へ書き出す (全フォルダで使える)
  *   raa skills --dir X    書き出し先を変える
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+
+// 既にある SKILL.md が「RAA が書いたスタブ」かを見分ける目印。
+// 他製品 (CCAGI 等) の同名スキルを黙って潰さないために使う。
+const STUB_MARK = 'Rigare AI Agent の MCP サーバーを通じて実行されます';
 
 const SERVER_NOTE = [
   'このスキルは Rigare AI Agent の MCP サーバーを通じて実行されます。',
@@ -43,6 +49,19 @@ function stub(skill) {
   return fm + '\n' + SERVER_NOTE.replace('__NAME__', skill.name) + '\n';
 }
 
+// --write / --global / --dir X は書き出し先を決める Node 側の指定であり、
+// サーバーの skills コマンドは知らない。渡すと引数エラーになるので取り除く。
+function cliOnly(argv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--write' || a === '--global') continue;
+    if (a === '--dir') { i++; continue; }
+    out.push(a);
+  }
+  return out;
+}
+
 function viaPython(args, python) {
   const { spawnSync } = require('node:child_process');
   const here = path.join(__dirname, '..', 'client', 'mg_client.py');
@@ -57,9 +76,15 @@ function viaPython(args, python) {
 
 function main(argv, python) {
   argv = argv || process.argv.slice(2);
-  const out = viaPython(argv.filter(a => a !== '--write'), python);
+  const out = viaPython(cliOnly(argv), python);
   let data;
   try { data = JSON.parse(out); } catch { process.stdout.write(out); return; }
+  // サーバーは MCP の形で返す: {content:[{type:'text',text:'<JSON 文字列>'}]}
+  // 索引そのものはその text の中にある。包みを剥がしてから読む。
+  if (data && Array.isArray(data.content)) {
+    const t = data.content.find(c => c && c.type === 'text' && typeof c.text === 'string');
+    if (t) { try { data = JSON.parse(t.text); } catch { process.stdout.write(t.text); return; } }
+  }
 
   const skills = data.skills || [];
   if (!argv.includes('--write')) {
@@ -73,17 +98,38 @@ function main(argv, python) {
     return;
   }
 
+  // 書き出し先の決め方:
+  //   --dir X   そこへ書く
+  //   --global  利用者全体 (~/.claude/skills) — どのフォルダでも /スキル名 で呼べる
+  //   既定      いま居るプロジェクトの .claude/skills
   const i = argv.indexOf('--dir');
-  const base = i >= 0 && argv[i + 1] ? argv[i + 1] : path.join(process.cwd(), '.claude', 'skills');
+  const base = i >= 0 && argv[i + 1] ? argv[i + 1]
+    : argv.includes('--global') ? path.join(os.homedir(), '.claude', 'skills')
+    : path.join(process.cwd(), '.claude', 'skills');
   let wrote = 0;
+  const kept = [];
   for (const s of skills) {
     const dir = path.join(base, s.name);
+    const file = path.join(dir, 'SKILL.md');
+    // 既にある SKILL.md が RAA のスタブでなければ触らない。
+    // 同名のスキルを別の製品が持っていることがあり (CCAGI SDK 等)、
+    // それを黙って上書きすると利用者の既存環境が壊れる。
+    if (fs.existsSync(file)) {
+      let cur = '';
+      try { cur = fs.readFileSync(file, 'utf8'); } catch {}
+      if (!cur.includes(STUB_MARK)) { kept.push(s.name); continue; }
+    }
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'SKILL.md'), stub(s), 'utf8');
+    fs.writeFileSync(file, stub(s), 'utf8');
     wrote++;
   }
   process.stdout.write(`${wrote} 件のスタブを書き出しました: ${base}\n`);
   process.stdout.write('手順の本文と判定条件は含まれていません (サーバー側に保持)。\n');
+  if (kept.length) {
+    process.stdout.write(`\n同名の既存スキルがあるため ${kept.length} 件は書き換えていません:\n`);
+    process.stdout.write('  ' + kept.join(', ') + '\n');
+    process.stdout.write('置き換える場合は、その SKILL.md を先に退避してから再実行してください。\n');
+  }
 }
 
 if (require.main === module) main();

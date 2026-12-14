@@ -76,6 +76,8 @@ if (!args.length || args[0] === '--help') {
     + '\n  raa activate --server https://YOUR-HOST --email YOU@example.com [--token PORTAL-KEY]'
     + '\n                [--key-type ed25519|secure-enclave(macOS)|windows-tpm(Windows)]'
     + '\n  raa deactivate  # release this device on the server and delete the local key'
+    + '\n                  (activate installs the skill entry points into ~/.claude/skills;'
+    + '\n                   pass --no-skills to skip)'
     + '\n  raa harden  # re-apply owner-only permissions on the local key folder'
     + '\n  raa init    # install the "Rigare AI Agent で作業を開始します。" declaration hooks into this project'
     + '\n  raa skills  # list the skills your plan includes (--write writes .claude/skills stubs)'
@@ -127,6 +129,22 @@ if (!args.length || args[0] === '--help') {
   console.log('Rigare AI Agent: ' + (a || b ? 'installed' : 'already present') + ' the work-start declaration hooks');
   console.log('  settings: ' + file);
   console.log('  次に Claude Code をこのフォルダで開き直すと、毎ターン宣言が入ります。');
+} else if (args[0] === 'activate') {
+  // 端末登録。run() は失敗時に exit するので、次の行に来た = 登録が通った。
+  requireNode();
+  if (!fs.existsSync(venvPython)) { console.error('Run raa setup first.'); process.exit(1); }
+  run(venvPython, [path.join(root, 'client', 'mg_client.py')].concat(args.filter(a => a !== '--no-skills')));
+  // 正式に導入されたので、スキルの呼び出し口を利用者全体 (~/.claude/skills) に置く。
+  // 置かれるのは名前・説明・呼び出し方だけ。手順の本文と合否の基準はサーバーに残る。
+  if (!args.includes('--no-skills')) {
+    try {
+      require('./skills-sync.cjs')(['--write', '--global'], venvPython);
+      console.log('Claude Code を開き直すと /スキル名 で呼べます。');
+    } catch (e) {
+      console.error('note: スキルの呼び出し口を置けませんでした (' + e.message + ')');
+      console.error('      後で次を実行してください: raa skills --write --global');
+    }
+  }
 } else if (args[0] === 'skills') {
   // 索引はサーバーから取る。手順の本文と合否の基準は返らない (サーバー側に保持)。
   requireNode();
