@@ -92,12 +92,12 @@ function projectLocalHome(dir) {
 // 端末情報の置き場所: 明示指定 > プロジェクトローカル > グローバル
 function clientHome(dir) {
   const local = dir ? projectLocalHome(dir) : null;
-  return process.env.MG_CLIENT_HOME || local || path.join(os.homedir(), '.raa-client');
+  return process.env.RAA_CLIENT_HOME || local || path.join(os.homedir(), '.raa-client');
 }
 function device(dir) {
   const local = dir ? projectLocalHome(dir) : null;
   const base = clientHome(dir);
-  const scope = !process.env.MG_CLIENT_HOME && local ? 'local' : 'global';
+  const scope = !process.env.RAA_CLIENT_HOME && local ? 'local' : 'global';
   const cfg = readJson(path.join(base, 'config.json'));
   if (!cfg) return { ok: false, label: '未登録', scope };
   let host = '';

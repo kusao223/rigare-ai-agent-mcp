@@ -222,7 +222,7 @@ attest that a key is hardware-backed.
 
 ## Project-local installation
 
-`raa-bootstrap --project` writes a launcher under `.raa/`. On Windows it is `mg.cmd`
-(a batch wrapper); on macOS/Linux it is `mg` (`#!/bin/sh`, mode `0755`).
+`raa-bootstrap --project` writes a launcher under `.raa/`. On Windows it is `raa.cmd`
+(a batch wrapper); on macOS/Linux it is `raa` (`#!/bin/sh`, mode `0755`).
 
 Replace placeholders with operator-issued values. Activation asks for the account password interactively. It stores device credentials outside the project (`~/.raa-client` by default); do not delete or share them. Existing device registrations may require administrator-assisted migration. The inherited client automatically installs/checks the Rigare AI Agent-authored OmniRoute skill on status/tools/MCP startup; it refuses collisions and does not install the upstream router. The npm installation itself does not modify agent configuration. Do not point hosts directly at `/v1/mcp/execute`: it uses an Rigare AI Agent-specific signed HTTPS protocol, not a standard remote MCP transport. The local bridge presents stdio MCP. Normal host conversations are not automatically verified. Only share synthetic or explicitly authorized sources during PoC. Provider calls can incur charges. The client is published as a public GitHub repository and installed with `npm install -g github:...`; it is not published to the npm registry.

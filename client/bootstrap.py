@@ -43,7 +43,11 @@ and **not** an installer for its upstream third-party code.
 5. Do not expose API keys, OAuth tokens or device signing secrets.
 """
 OMNI_SKILL_BYTES = OMNI_SKILL.encode('utf-8')
-OMNI_MANAGED = '.mg-omniroute-managed.json'
+OMNI_MANAGED = '.raa-omniroute-managed.json'
+OMNI_OWNER = 'Rigare AI Agent-raa'
+# v11 までが置いた名前。既存の導入を「他人のもの」と誤判定しないために読むだけで、新しくは書かない。
+OMNI_MANAGED_LEGACY = '.mg-omniroute-managed.json'
+OMNI_OWNER_LEGACY = 'Rigare AI Agent-mg'
 
 
 def _omni_digest(data: bytes) -> str:
@@ -60,15 +64,16 @@ def _omni_state(dst: Path) -> str:
     if not dst.exists():return 'ABSENT'
     if not dst.is_dir():return 'COLLISION_FILE'
     main=dst/'SKILL.md';marker=dst/OMNI_MANAGED
+    if not marker.exists() and not marker.is_symlink():marker=dst/OMNI_MANAGED_LEGACY
     if main.is_symlink() or marker.is_symlink() or not main.is_file() or not marker.is_file():
         return 'COLLISION_UNMANAGED'
     # Never silently modify user/third-party skills or our managed files if tampered.
-    if set(x.name for x in dst.iterdir())!={'SKILL.md', OMNI_MANAGED}:
+    if set(x.name for x in dst.iterdir())!={'SKILL.md', marker.name}:
         return 'COLLISION_EXTRA_FILES'
     try:
         item=json.loads(marker.read_text('utf-8'))
         existing=main.read_bytes()
-        if item.get('managed_by')!='Rigare AI Agent-mg' or item.get('skill')!='omniroute':
+        if item.get('managed_by') not in (OMNI_OWNER,OMNI_OWNER_LEGACY) or item.get('skill')!='omniroute':
             return 'COLLISION_UNMANAGED'
         if item.get('content_sha256')!=_omni_digest(existing):return 'TAMPERED'
         return 'CURRENT' if existing==OMNI_SKILL_BYTES else 'UPDATE'
@@ -121,10 +126,10 @@ def ensure_omniroute(*,home:Path|None=None)->dict:
         try:
             for dst in pending:
                 dst.parent.mkdir(parents=True,exist_ok=True)
-                stage=Path(tempfile.mkdtemp(prefix='.mg-omni-stage-',dir=dst.parent))
+                stage=Path(tempfile.mkdtemp(prefix='.raa-omni-stage-',dir=dst.parent))
                 staged.append((stage,dst))
                 (stage/'SKILL.md').write_bytes(OMNI_SKILL_BYTES)
-                metadata={'managed_by':'Rigare AI Agent-mg','skill':'omniroute',
+                metadata={'managed_by':OMNI_OWNER,'skill':'omniroute',
                           'content_sha256':_omni_digest(OMNI_SKILL_BYTES),'schema':1}
                 (stage/OMNI_MANAGED).write_text(json.dumps(metadata,sort_keys=True)+'\n',encoding='utf-8')
                 (stage/'SKILL.md').chmod(0o644)
@@ -135,7 +140,7 @@ def ensure_omniroute(*,home:Path|None=None)->dict:
                     if dst.exists():
                         # Remove only our verified managed copy. Move to backup first.
                         if _omni_state(dst)!='UPDATE':raise PermissionError('skill changed during update')
-                        backup=dst.with_name('.mg-omni-backup-'+os.urandom(8).hex())
+                        backup=dst.with_name('.raa-omni-backup-'+os.urandom(8).hex())
                         dst.rename(backup)
                     else:backup=None
                     try:stage.rename(dst)
@@ -169,7 +174,7 @@ def validate_url(url:str)->str:
     url=url.rstrip('/')
     u=urlsplit(url)
     if u.scheme=='https' and u.netloc and not(u.username or u.password or u.query or u.fragment or u.path):return url
-    if os.environ.get('MG_DEV_HTTP')=='1' and u.scheme=='http' and u.hostname in ('localhost','127.0.0.1') and not (u.username or u.password or u.query or u.fragment or u.path):return url
+    if os.environ.get('RAA_DEV_HTTP')=='1' and u.scheme=='http' and u.hostname in ('localhost','127.0.0.1') and not (u.username or u.password or u.query or u.fragment or u.path):return url
     raise ValueError('Use HTTPS origin only (localhost HTTP is for isolated tests)')
 
 def read_json(path:Path, default):
@@ -180,7 +185,7 @@ def read_json(path:Path, default):
 
 def atomically(path:Path,payload:bytes,mode=0o644):
     path.parent.mkdir(parents=True,exist_ok=True)
-    fd,tmp=tempfile.mkstemp(dir=path.parent,prefix='.mg-install-')
+    fd,tmp=tempfile.mkstemp(dir=path.parent,prefix='.raa-install-')
     try:
         with os.fdopen(fd,'wb') as f:
             f.write(payload);f.flush();os.fsync(f.fileno())
@@ -234,17 +239,17 @@ def plan(project:Path,server:str,bridge:bytes,interpreter:str|None=None):
         # cmd.exe には引数のクォート手段が 1 つしか無い。" % 改行 を含む経路は拒否する。
         for raw in (py,bridge_path):
             if any(c in raw for c in '"%\r\n'):raise ValueError(f'path unusable inside a Windows command wrapper: {raw}')
-        mg_path=hidden/'mg.cmd'
-        mg_cmd=('@echo off\r\nrem Rigare AI Agent remote gateway: only invokes the thin MCP client.\r\n'
+        raa_path=hidden/'raa.cmd'
+        raa_cmd=('@echo off\r\nrem Rigare AI Agent remote gateway: only invokes the thin MCP client.\r\n'
                 '"'+py+'" "'+bridge_path+'" %*\r\n').encode('utf-8')
     else:
-        mg_path=hidden/'mg'
-        mg_cmd=(b'#!/bin/sh\n# Rigare AI Agent remote gateway: only invokes the thin MCP client.\n'
+        raa_path=hidden/'raa'
+        raa_cmd=(b'#!/bin/sh\n# Rigare AI Agent remote gateway: only invokes the thin MCP client.\n'
                 +('exec '+json.dumps(py)+' '+json.dumps(bridge_path)+' "$@"\n').encode('utf-8'))
-    files={hidden/'bridge.py':bridge,mg_path:mg_cmd,hidden/'config.json':cfg,
+    files={hidden/'bridge.py':bridge,raa_path:raa_cmd,hidden/'config.json':cfg,
            hidden/'.gitignore':b'*\n!.gitignore\n',
            project/'.mcp.json':claude,codex_path:codex.encode('utf-8')}
-    managed=(hidden/'bridge.py',mg_path,hidden/'config.json',hidden/'.gitignore')
+    managed=(hidden/'bridge.py',raa_path,hidden/'config.json',hidden/'.gitignore')
     for path,data in files.items():
         if path.exists() and path in managed and path.read_bytes()!=data:
             raise ValueError(f'existing project file differs; refusing overwrite: {path}')
@@ -258,7 +263,7 @@ def install(project:Path,server:str,bridge:bytes,apply:bool=True):
     if apply:
         for path,data in files.items():
             if path.exists() and path.read_bytes()==data:continue
-            atomically(path,data,0o755 if path.name in ('mg','mg.cmd') and path.parent.name=='.raa' else 0o644)
+            atomically(path,data,0o755 if path.name in ('raa','raa.cmd') and path.parent.name=='.raa' else 0o644)
     return result
 
 def main(argv=None):

@@ -133,7 +133,7 @@ if (!args.length || args[0] === '--help') {
   // 端末登録。run() は失敗時に exit するので、次の行に来た = 登録が通った。
   requireNode();
   if (!fs.existsSync(venvPython)) { console.error('Run raa setup first.'); process.exit(1); }
-  run(venvPython, [path.join(root, 'client', 'mg_client.py')].concat(args.filter(a => a !== '--no-skills')));
+  run(venvPython, [path.join(root, 'client', 'raa_client.py')].concat(args.filter(a => a !== '--no-skills')));
   // 正式に導入されたので、スキルの呼び出し口を利用者全体 (~/.claude/skills) に置く。
   // 置かれるのは名前・説明・呼び出し方だけ。手順の本文と合否の基準はサーバーに残る。
   if (!args.includes('--no-skills')) {
@@ -153,5 +153,5 @@ if (!args.length || args[0] === '--help') {
 } else {
   requireNode();
   if (!fs.existsSync(venvPython)) { console.error('Run raa setup first.'); process.exit(1); }
-  run(venvPython, [path.join(root, 'client', 'mg_client.py')].concat(args));
+  run(venvPython, [path.join(root, 'client', 'raa_client.py')].concat(args));
 }

@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives import hashes, serialization
 
-BASE=Path(os.environ.get('MG_CLIENT_HOME',str(Path.home()/'.raa-client'))).expanduser()
+BASE=Path(os.environ.get('RAA_CLIENT_HOME',str(Path.home()/'.raa-client'))).expanduser()
 KEY=BASE/'device-private.pem'
 CONFIG=BASE/'config.json'
 SUBSCRIPTION=BASE/'subscription.json'  # statusline が読む契約情報の控え (表示専用)
@@ -39,18 +39,18 @@ MAX_WIRE=30000
 
 # Compile the PUBLIC signing helper locally only on compatible Macs. Never
 # fall back to an exportable key when Secure Enclave was explicitly requested.
-HELPER_SOURCE = Path(__file__).resolve().parent / 'security' / 'mg_secure_enclave.swift'
-HELPER_BIN = BASE / 'bin' / 'mg-secure-enclave'
+HELPER_SOURCE = Path(__file__).resolve().parent / 'security' / 'raa_secure_enclave.swift'
+HELPER_BIN = BASE / 'bin' / 'raa-secure-enclave'
 
-# 改名の履歴: ~/.aimcp-client (AIMCP) -> ~/.mgagi-client (MG AGI) -> ~/.raa-client (Rigare AI Agent)
+# 改名の履歴: ~/.aimcp-client (AIMCP) -> ~/.mgagi-client (2 番目の名前) -> ~/.raa-client (Rigare AI Agent)
 LEGACY_BASES=[Path.home()/'.mgagi-client', Path.home()/'.aimcp-client']
 
 def migrate_legacy_home()->None:
     """旧名の端末鍵フォルダを 1 度だけ新しい場所へ移す。
 
-    MG_CLIENT_HOME で明示指定されているときは触らない。新しい方 (.mgagi-client) を優先。
+    RAA_CLIENT_HOME で明示指定されているときは触らない。新しい方 (.mgagi-client) を優先。
     """
-    if os.environ.get('MG_CLIENT_HOME'):return
+    if os.environ.get('RAA_CLIENT_HOME'):return
     if BASE.exists():return
     for legacy in LEGACY_BASES:
         if legacy.is_dir():
@@ -68,7 +68,7 @@ DEFAULT_LABEL = 'win' if IS_WINDOWS else ('mac' if IS_MAC else 'linux')
 
 # Windows の TPM 署名鍵 (CNG Microsoft Platform Crypto Provider)。
 # Secure Enclave と同じ役割: 秘密鍵をエクスポート不可の形で端末に封じる。
-TPM_HELPER = Path(__file__).resolve().parent / 'security' / 'mg_windows_tpm.ps1'
+TPM_HELPER = Path(__file__).resolve().parent / 'security' / 'raa_windows_tpm.ps1'
 TPM_KEY_NAME = 'RAA-device-signing-key'
 
 def enclave_helper() -> Path:
@@ -229,7 +229,7 @@ def verify_url(url:str)->str:
     url=url.rstrip('/')
     parsed=urlsplit(url)
     if parsed.scheme=='https' and parsed.netloc and not parsed.username and not parsed.password and not parsed.fragment and not parsed.query:return url
-    if os.environ.get('MG_DEV_HTTP')=='1' and parsed.scheme=='http' and parsed.hostname in ('127.0.0.1','localhost') and not parsed.username and not parsed.password:return url
+    if os.environ.get('RAA_DEV_HTTP')=='1' and parsed.scheme=='http' and parsed.hostname in ('127.0.0.1','localhost') and not parsed.username and not parsed.password:return url
     raise ValueError('Rigare AI Agent requires HTTPS, except explicit localhost development mode')
 
 def save_private(key):
@@ -328,8 +328,9 @@ def sign_request(config:dict,path:str,body:bytes)->dict:
             signature=enclave_run('sign',signed)
     else:
         signature=encoded(private_key().sign(signed))
-    return {'X-MG-Device':config['device_id'],'X-MG-Timestamp':ts,
-            'X-MG-Nonce':nonce,'X-MG-Signature':signature}
+    headers={'X-RAA-Device':config['device_id'],'X-RAA-Timestamp':ts,
+            'X-RAA-Nonce':nonce,'X-RAA-Signature':signature}
+    return headers
 
 def deactivate(local_only:bool=False)->dict:
     """この端末の登録を解除し、ローカルの鍵と設定を消す。
@@ -380,9 +381,9 @@ def remote_mcp(frame:dict):
     req=urllib.request.Request(url+PATH,data=body,headers=headers,method='POST')
     try:
         timeout=30
-        if frame.get('method')=='tools/call' and frame.get('params',{}).get('name')=='mg_agent_run':
-            timeout=int(os.environ.get('MG_MODEL_REQUEST_TIMEOUT','360'))
-            if not 30<=timeout<=1800:raise ValueError('MG_MODEL_REQUEST_TIMEOUT must be 30..1800 seconds')
+        if frame.get('method')=='tools/call' and frame.get('params',{}).get('name')=='raa_agent_run':
+            timeout=int(os.environ.get('RAA_MODEL_REQUEST_TIMEOUT','360'))
+            if not 30<=timeout<=1800:raise ValueError('RAA_MODEL_REQUEST_TIMEOUT must be 30..1800 seconds')
         with urllib.request.urlopen(req,timeout=timeout) as r:return json.load(r)
     except urllib.error.HTTPError as e:raise RuntimeError(f'Rigare AI Agent unavailable or unauthorized: HTTP {e.code}') from None
 
@@ -451,7 +452,7 @@ def ensure_required_skill():
     source=Path(__file__).resolve().parent/'bootstrap.py'
     if not source.is_file():
         raise RuntimeError('OmniRoute skill preflight missing; reinstall the public Rigare AI Agent client')
-    spec=importlib.util.spec_from_file_location('mg_public_bootstrap',source)
+    spec=importlib.util.spec_from_file_location('raa_public_bootstrap',source)
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.ensure_omniroute()
@@ -522,12 +523,12 @@ def main():
             # Validate before uploading; the server repeats strict validation.
             ids=[]
             for path in paths:
-                registered=tool_call('mg_truth_source',{'content':path.read_text('utf-8'),'kind':'json'})
+                registered=tool_call('raa_truth_source',{'content':path.read_text('utf-8'),'kind':'json'})
                 content=registered.get('structuredContent') if isinstance(registered,dict) else None
                 if not isinstance(content,dict) or not content.get('source_id'):
                     raise RuntimeError('source registration rejected')
                 ids.append(content['source_id'])
-            result=tool_call('mg_truth_consensus',{'source_ids':ids,'pointer':a.pointer})
+            result=tool_call('raa_truth_consensus',{'source_ids':ids,'pointer':a.pointer})
             checked=result.get('structuredContent') if isinstance(result,dict) else None
             if not isinstance(checked,dict):raise RuntimeError('grounding result unavailable')
             if checked.get('status')=='EVIDENCE_MATCH':
@@ -536,7 +537,7 @@ def main():
             sys.exit(4)
         elif a.action=='route':
             if not a.consent_to_both_providers:raise ValueError('explicit --consent-to-both-providers required')
-            result=tool_call('mg_route_preview',{'claim_kind':a.claim_kind,
+            result=tool_call('raa_route_preview',{'claim_kind':a.claim_kind,
                                                  'allowed_providers':['claude','codex']})
         elif a.action=='verify':
             if a.provider=='auto' and not a.consent_to_both_providers:
@@ -544,7 +545,7 @@ def main():
             if a.provider=='auto':
                 # Do not upload the source if measured evidence is insufficient
                 # for automatic selection. The server rechecks before execution.
-                preview=tool_call('mg_route_preview',{'claim_kind':a.claim_kind,
+                preview=tool_call('raa_route_preview',{'claim_kind':a.claim_kind,
                                               'allowed_providers':['claude','codex']})
                 plan=preview.get('structuredContent') if isinstance(preview,dict) else None
                 if not isinstance(plan,dict) or plan.get('status')!='ROUTE_PREVIEW':
@@ -559,7 +560,7 @@ def main():
             except ValueError: raise ValueError('--task must be a JSON target object') from None
             keys={'python_symbol':{'symbol','symbol_kind'},'python_symbol_absent':{'symbol','symbol_kind'},'json_value':{'pointer'},'exact_quote':{'quote'},'sha256':set()}
             if type(target) is not dict or set(target)!=keys[a.claim_kind]:raise ValueError('--task target fields do not match --claim-kind')
-            registered=tool_call('mg_truth_source',{'content':path.read_text('utf-8'),'kind':a.kind})
+            registered=tool_call('raa_truth_source',{'content':path.read_text('utf-8'),'kind':a.kind})
             created=registered.get('structuredContent') if isinstance(registered,dict) else None
             if not isinstance(created,dict) or not created.get('source_id'):
                 raise RuntimeError('source could not be verified and registered')
@@ -567,7 +568,7 @@ def main():
                           'claim_kind':a.claim_kind,'source_ids':[created['source_id']],
                           'max_attempts':a.max_attempts,'provider_consent':True}
             if a.provider=='auto':request['allowed_providers']=['claude','codex']
-            returned=tool_call('mg_agent_run',request)
+            returned=tool_call('raa_agent_run',request)
             checked=returned.get('structuredContent') if isinstance(returned,dict) else None
             if checked and checked.get('status')=='VERIFIED':
                 print(checked['safe_answer']);return
@@ -578,9 +579,9 @@ def main():
         elif a.action=='skills':
             # 索引だけを取る。手順の本文と合否の基準はサーバーから返らない。
             result=tool_call('raa_skill_list')
-        elif a.action=='status':result=tool_call('mg_status')
+        elif a.action=='status':result=tool_call('raa_status')
         elif a.action=='subscription':
-            result=tool_call('mg_subscription_status')
+            result=tool_call('raa_subscription_status')
             cache_subscription(result)
         elif a.action=='tools':result=remote_mcp({'jsonrpc':'2.0','id':1,'method':'tools/list'})
         else:result=tool_call(a.tool,json.loads(a.json))

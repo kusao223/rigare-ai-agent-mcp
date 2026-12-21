@@ -64,7 +64,7 @@ function cliOnly(argv) {
 
 function viaPython(args, python) {
   const { spawnSync } = require('node:child_process');
-  const here = path.join(__dirname, '..', 'client', 'mg_client.py');
+  const here = path.join(__dirname, '..', 'client', 'raa_client.py');
   const py = python || process.env.RAA_PYTHON || 'python3';
   const r = spawnSync(py, [here, 'skills', ...args], { encoding: 'utf8' });
   if (r.status !== 0) {
