@@ -56,6 +56,9 @@ raa-upgrade --check    # only report whether a newer version exists
 raa upgrade            # same as raa-upgrade
 ```
 
+Inside Claude Code, type **`/raa-upgrade`** in a project where `raa init` has been run: the agent
+runs `raa-upgrade` and reports the result. Restart Claude Code afterwards.
+
 It reads the published tags of `kusao223/rigare-ai-agent-mcp`, compares them with the installed
 version, and stops when there is nothing to do. The device registration and the key folder
 are untouched, so no re-activation is needed after an upgrade.
@@ -89,11 +92,72 @@ cd /path/to/your/project
 raa init          # or: raa init /path/to/your/project
 ```
 
-It writes `.claude/settings.json` with two hooks (existing settings are merged, not replaced):
-a `UserPromptSubmit` hook that injects the requirement, and a `Stop` hook that sends the reply
-back once if the declaration is missing (a loop guard via `stop_hook_active` prevents retries).
-Restart Claude Code in that folder for the hooks to take effect. Override the sentence with the
-`RAA_DECLARATION` env var.
+It writes `.claude/settings.json` (existing settings are merged, not replaced) and
+`.claude/commands/raa-upgrade.md` (never overwritten if it already exists):
+
+- declaration: a `UserPromptSubmit` hook that injects the requirement, and a `Stop` hook that
+  sends the reply back once if the declaration is missing (a loop guard via `stop_hook_active`
+  prevents retries). Override the sentence with the `RAA_DECLARATION` env var.
+- 「究極並列実行」: a `UserPromptSubmit` hook (see below).
+- 「テスト駆動開発」: a `UserPromptSubmit` hook and a `Stop` gate (see below).
+- `/raa-upgrade`: a slash command that runs `raa-upgrade`.
+
+Restart Claude Code in that folder for the hooks to take effect. Running `raa init` again is
+safe. If you installed an earlier version, run `raa init` once more after upgrading to get the
+new hooks and the slash command.
+
+The hooks keep their state and a small decision log (hook name, kind, short code, time — no
+prompt text, file names or commands) under `<project>/.raa-guard/`. Add `.raa-guard/` to your
+`.gitignore`.
+
+## 「究極並列実行」 (parallel work)
+
+Say 「究極並列実行で進めて」 in a project where `raa init` has been run. The hook measures how
+many tasks this machine can run at once and gives the agent the procedure below. Mentioning the
+phrase inside a question, a negation or a condition does not trigger it.
+
+```sh
+node <package>/bin/parallel.cjs limit [--want N]            # cores − 1, free memory ÷ 1.5 GB, hard cap 8; 1 when swap is busy or a reading fails
+node <package>/bin/parallel.cjs plan <plan.json>            # validates the plan, returns the waves and the longest-path minutes
+node <package>/bin/parallel.cjs prepare <root> <run> <plan.json>   # one git worktree per task under .raa-guard/parallel/<run>/
+node <package>/bin/parallel.cjs settle <plan.json> <results.json>  # exit 0 only when every task is done
+node <package>/bin/parallel.cjs cleanup <root> <run> [--force]
+```
+
+Plan: `{"failure":"abort","tasks":[{"id":"a","title":"…","dependencies":[],"minutes":10}]}`.
+`failure` is required: `abort` (stop the rest after one failure) or `continue` (independent tasks
+go on). Results: `{"a":"done"}` or `{"a":"failed"}`. A task with no result is never counted as
+done. Each child worktree gets a hook that blocks destructive git operations, privilege
+escalation and writes outside the worktree.
+
+Limits: the package does not start the child agents itself — the agent does, following the
+procedure. `prepare` refuses to run when the parent has uncommitted changes.
+
+## 「テスト駆動開発」 (test-driven enforcement)
+
+Say 「テスト駆動開発で進めて」 or 「完璧AIテスト駆動開発で進めて」 (both start the same
+mechanism). To stop it: 「テスト駆動開発を解除して」.
+
+Definition: for every arrow of the project's Mermaid sequence diagrams, evidence for all five
+phases — root cause, fix, unit test, deploy, browser verification.
+
+```sh
+node <package>/bin/tdd.cjs freeze <project> <folder-with-diagrams>   # counts the arrows and freezes the scope (it cannot shrink later)
+node <package>/bin/tdd.cjs record <project> <arrow> --root-cause … --fix … --unit-test … --deploy … --browser-verify …
+node <package>/bin/tdd.cjs status <project>
+node <package>/bin/tdd.cjs report <project>                          # record "not complete" honestly (valid 12 h, while the numbers still match)
+```
+
+While the mode is on, the `Stop` gate decides in this order: everything complete → pass; an
+affirmative claim in the reply (「完璧」「合格」「問題なし」「PASS」…) → block; a valid
+"not complete" report → pass; no frozen scope → block; otherwise → block and show the progress.
+Negations such as 「完璧には達していません」 are not treated as claims. After three blocks in a
+row the gate lets the reply through and prints one line on screen. The mode expires after 24 h.
+
+Limits: the gate checks that evidence exists for all five phases, not that the evidence is true.
+
+`node <package>/bin/check-tests.cjs <test files…>` runs `node --test` and exits 1 when a test
+fails **or when no test ran at all**.
 
 ## Status line (optional)
 

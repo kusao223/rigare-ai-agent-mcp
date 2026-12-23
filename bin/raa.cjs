@@ -106,13 +106,15 @@ if (!args.length || args[0] === '--help') {
   run(venvPython, ['-m', 'pip', 'install', '-r', path.join(root, 'client', 'requirements.txt')]);
   console.log('Rigare AI Agent dependencies ready. Next: raa activate');
 } else if (args[0] === 'init') {
-  // プロジェクトに「Rigare AI Agent で作業を開始します。」宣言フックを導入する。
+  // プロジェクトにフックを導入する: 作業開始の宣言、「究極並列実行」の入口、「テスト駆動開発」の入口と門。
+  // あわせて /raa-upgrade のコマンドファイルを置く。
   const target = path.resolve(args[1] || process.cwd());
   const dir = path.join(target, '.claude');
   const file = path.join(dir, 'settings.json');
   const hooksDir = path.join(root, 'hooks');
-  const inject = 'node ' + JSON.stringify(path.join(hooksDir, 'declare-inject.cjs').split(path.sep).join('/'));
-  const gate = 'node ' + JSON.stringify(path.join(hooksDir, 'declare-gate.cjs').split(path.sep).join('/'));
+  const hookCommand = (name) => 'node ' + JSON.stringify(path.join(hooksDir, name).split(path.sep).join('/'));
+  const inject = hookCommand('declare-inject.cjs');
+  const gate = hookCommand('declare-gate.cjs');
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
   if (!cfg.hooks || typeof cfg.hooks !== 'object') cfg.hooks = {};
@@ -122,13 +124,39 @@ if (!args.length || args[0] === '--help') {
     if (!has) list.push({ hooks: [{ type: 'command', command }] });
     return !has;
   };
-  const a = add('UserPromptSubmit', inject);
-  const b = add('Stop', gate);
+  const added = [
+    add('UserPromptSubmit', inject),
+    add('UserPromptSubmit', hookCommand('parallel-hook.cjs')),   // 「究極並列実行」の入口
+    add('UserPromptSubmit', hookCommand('tdd-hook.cjs')),        // 「テスト駆動開発」の入口
+    add('Stop', gate),
+    add('Stop', hookCommand('tdd-gate.cjs')),                    // 「テスト駆動開発」の終了時の門
+  ].some(Boolean);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
-  console.log('Rigare AI Agent: ' + (a || b ? 'installed' : 'already present') + ' the work-start declaration hooks');
+  // /raa-upgrade: Claude Code の中から更新できるようにする。既にあるファイルは上書きしない。
+  const upgradeFile = path.join(dir, 'commands', 'raa-upgrade.md');
+  let wroteUpgrade = false;
+  if (!fs.existsSync(upgradeFile)) {
+    fs.mkdirSync(path.dirname(upgradeFile), { recursive: true });
+    fs.writeFileSync(upgradeFile, [
+      '---',
+      'description: Rigare AI Agent を最新版に更新する',
+      'allowed-tools: Bash(raa-upgrade:*)',
+      '---',
+      'Rigare AI Agent を最新版に更新します。次のコマンドをそのまま 1 回だけ実行してください。',
+      '',
+      '    raa-upgrade',
+      '',
+      '出力をもとに、結果を日本語で短く伝えてください: 更新した版数、既に最新であること、または失敗した理由。',
+      '更新された場合は「Claude Code を開き直すと新しい版が有効になります」と伝えてください。',
+      '',
+    ].join('\n'));
+    wroteUpgrade = true;
+  }
+  console.log('Rigare AI Agent: ' + (added ? 'installed' : 'already present') + ' the hooks (declaration / 究極並列実行 / テスト駆動開発)');
   console.log('  settings: ' + file);
-  console.log('  次に Claude Code をこのフォルダで開き直すと、毎ターン宣言が入ります。');
+  console.log('  /raa-upgrade: ' + upgradeFile + (wroteUpgrade ? '' : ' (already present)'));
+  console.log('  次に Claude Code をこのフォルダで開き直すと有効になります。');
 } else if (args[0] === 'activate') {
   // 端末登録。run() は失敗時に exit するので、次の行に来た = 登録が通った。
   requireNode();
