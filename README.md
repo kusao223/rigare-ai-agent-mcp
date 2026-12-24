@@ -100,6 +100,8 @@ It writes `.claude/settings.json` (existing settings are merged, not replaced) a
   prevents retries). Override the sentence with the `RAA_DECLARATION` env var.
 - 「究極並列実行」: a `UserPromptSubmit` hook (see below).
 - 「テスト駆動開発」: a `UserPromptSubmit` hook and a `Stop` gate (see below).
+- usage quota: a `UserPromptSubmit` and a `PostToolUse` hook that tell the agent when the quota
+  is running low, and a `PreToolUse` (`Agent|Task`) and a `Stop` hook that hold it back (see below).
 - `/raa-upgrade`: a slash command that runs `raa-upgrade`.
 
 Restart Claude Code in that folder for the hooks to take effect. Running `raa init` again is
@@ -158,6 +160,39 @@ Limits: the gate checks that evidence exists for all five phases, not that the e
 
 `node <package>/bin/check-tests.cjs <test files…>` runs `node --test` and exits 1 when a test
 fails **or when no test ran at all**.
+
+## Usage quota (利用枠)
+
+Claude Code hands its usage figures (percentage used and reset time per window) to the status
+line. `raa-statusline` notes them in `<project>/.raa-guard/quota.json` and the hooks act on them.
+**This needs both the status line (below) and `raa init`.** Without the status line nothing is
+noted, the state is "unknown", and the hooks do nothing.
+
+| State | When | What happens |
+|---|---|---|
+| 通常 (normal) | more than 20% left | nothing |
+| 節約 (save) | 20% or less left in the tightest window | a child agent starts only with `model: haiku`; no model, another model or `fork` is refused with the reason. Parallel limit 2 |
+| 停止 (stop) | 5% or less left | no child agent starts. The agent is told to start no new work and to write a resume note. If it used tools and tries to finish without the note, the reply is sent back once. Parallel limit 1 |
+| 不明 (unknown) | no note, a note older than 15 minutes, or only windows past their reset | nothing |
+
+```sh
+node <package>/bin/quota.cjs status [folder]                                   # the state as JSON
+node <package>/bin/quota.cjs resume <folder> --done … --remaining … --next …   # write the resume note (--next is required, 600 characters each)
+node <package>/bin/quota.cjs resume <folder>                                   # show the current note
+```
+
+The resume note stays on this machine (`.raa-guard/quota-resume.json`). It is handed to the
+agent once, on the first prompt after the state reads normal or save again. The status line
+shows the state next to the rate limit (`枠:通常` / `枠:節約` / `枠:停止`) when Claude Code
+reports usage figures.
+
+- `RAA_QUOTA_GATE=0` turns the holding-back off (child limits and the send-back).
+- `RAA_QUOTA_LIGHT_MODELS=haiku,sonnet` changes which models pass while saving.
+
+Limits: the parent agent's own tools are never blocked — only child agents started through the
+`Agent` / `Task` tool are. Whether Claude Code reports usage figures on every plan has not been
+verified; where it does not, the state stays "unknown". The content of the resume note is written
+by the agent and is not checked.
 
 ## Status line (optional)
 

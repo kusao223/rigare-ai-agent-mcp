@@ -12,6 +12,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const telemetry = require('../hooks/telemetry.cjs');
+const Quota = require('./quota.cjs');
+const QUOTA_STATES = ['normal', 'save', 'stop'];
 
 const HARD_CAP = 8;                     // 余力がいくらあっても、これより多くは動かさない
 const PER_CHILD_BYTES = 1.5 * 1024 ** 3;   // 子 1 つあたりに見込むメモリ
@@ -37,10 +39,14 @@ function computeLimit(m) {
   };
   let limit = Math.min(by.cpu, by.memory, by.cap);
   let reason = limit === by.cap ? 'cap' : limit === by.memory ? 'memory' : 'cpu';
+  // 利用枠の状態 (bin/quota.cjs)。節約・停止の時だけ上限を下げる。読めていない時は下げず、不明と返す。
+  const quota = QUOTA_STATES.includes(m.quota) ? m.quota : 'unknown';
+  const quotaCap = Quota.parallelCap(quota);
+  if (quotaCap !== null) { by.quota = quotaCap; if (quotaCap < limit) { limit = quotaCap; reason = 'quota'; } }
   if (unreadable.length) { limit = 1; reason = 'unreadable'; }
   else if (m.swapTotal > 0 && m.swapUsed / m.swapTotal >= SWAP_BUSY) { limit = 1; reason = 'swap'; }
 
-  const out = { ok: true, limit, reason, by, unreadable };
+  const out = { ok: true, limit, reason, by, unreadable, quota };
   if (hasWant) {
     if (m.want <= limit) { out.limit = m.want; out.reason = 'requested'; }
     else out.capped = true;             // 上限より多い希望は採用しない
@@ -279,8 +285,11 @@ function main(argv) {
     const m = measure();
     const i = argv.indexOf('--want');
     if (i !== -1) m.want = /^-?\d+$/.test(argv[i + 1] || '') ? Number(argv[i + 1]) : NaN;
+    let q = { state: 'unknown', label: Quota.LABEL.unknown, reason: 'unreadable' };
+    try { q = Quota.status(process.cwd()); } catch { /* 読めなければ不明のまま */ }
+    m.quota = q.state;
     const r = computeLimit(m);
-    print({ ...r, measured: { cores: m.cores, availBytes: m.availBytes, swapUsed: m.swapUsed, swapTotal: m.swapTotal } });
+    print({ ...r, quota: q, measured: { cores: m.cores, availBytes: m.availBytes, swapUsed: m.swapUsed, swapTotal: m.swapTotal } });
     process.exit(r.ok ? 0 : 1);
   }
   if (argv[0] === 'plan') {

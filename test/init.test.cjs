@@ -21,10 +21,14 @@ test('init: 宣言・並列・テスト駆動のフックを、決めたイベ�
   const dir = project(t), r = init(dir);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const cfg = settings(dir);
-  assert.deepEqual(names(cfg, 'UserPromptSubmit'), ['declare-inject.cjs', 'parallel-hook.cjs', 'tdd-hook.cjs']);
-  assert.deepEqual(names(cfg, 'Stop'), ['declare-gate.cjs', 'tdd-gate.cjs']);
+  assert.deepEqual(names(cfg, 'UserPromptSubmit'), ['declare-inject.cjs', 'parallel-hook.cjs', 'tdd-hook.cjs', 'quota-hook.cjs']);
+  assert.deepEqual(names(cfg, 'Stop'), ['declare-gate.cjs', 'tdd-gate.cjs', 'quota-gate.cjs']);
+  // 利用枠: 道具の後に伝えるフックと、子の起動前に止めるフック (子を起動する道具だけ)
+  assert.deepEqual(names(cfg, 'PostToolUse'), ['quota-hook.cjs']);
+  assert.deepEqual(names(cfg, 'PreToolUse'), ['quota-gate.cjs']);
+  assert.deepEqual(cfg.hooks.PreToolUse.map(g => g.matcher), ['Agent|Task']);
   // 登録したフックのファイルは、どれも実際にある
-  for (const c of [...commands(cfg, 'UserPromptSubmit'), ...commands(cfg, 'Stop')]) {
+  for (const c of ['UserPromptSubmit', 'Stop', 'PostToolUse', 'PreToolUse'].flatMap(e => commands(cfg, e))) {
     const m = /^node "(.+)"$/.exec(c);
     assert.ok(m && fs.existsSync(m[1]), c);
   }
@@ -60,7 +64,8 @@ test('init: 既にある設定・ほかのフック・既にあるコマンド�
   const cfg = settings(dir);
   assert.deepEqual(cfg.env, { KEEP: '1' });
   assert.deepEqual(commands(cfg, 'Stop').slice(0, 1), ['echo mine']);
-  assert.deepEqual(names(cfg, 'Stop').slice(1), ['declare-gate.cjs', 'tdd-gate.cjs']);
-  assert.deepEqual(commands(cfg, 'PreToolUse'), ['echo pre']);
+  assert.deepEqual(names(cfg, 'Stop').slice(1), ['declare-gate.cjs', 'tdd-gate.cjs', 'quota-gate.cjs']);
+  assert.deepEqual(commands(cfg, 'PreToolUse').slice(0, 1), ['echo pre']);
+  assert.deepEqual(cfg.hooks.PreToolUse.map(g => g.matcher), ['Bash', 'Agent|Task']);   // 既にある登録の matcher は変えない
   assert.equal(fs.readFileSync(upgradeFile(dir), 'utf8'), '自分で書いた内容\n');   // 上書きしない
 });

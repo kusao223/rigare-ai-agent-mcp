@@ -118,10 +118,10 @@ if (!args.length || args[0] === '--help') {
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
   if (!cfg.hooks || typeof cfg.hooks !== 'object') cfg.hooks = {};
-  const add = (event, command) => {
+  const add = (event, command, matcher) => {
     const list = Array.isArray(cfg.hooks[event]) ? cfg.hooks[event] : (cfg.hooks[event] = []);
     const has = list.some(g => Array.isArray(g.hooks) && g.hooks.some(h => h && h.command === command));
-    if (!has) list.push({ hooks: [{ type: 'command', command }] });
+    if (!has) list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command }] });
     return !has;
   };
   const added = [
@@ -130,6 +130,11 @@ if (!args.length || args[0] === '--help') {
     add('UserPromptSubmit', hookCommand('tdd-hook.cjs')),        // 「テスト駆動開発」の入口
     add('Stop', gate),
     add('Stop', hookCommand('tdd-gate.cjs')),                    // 「テスト駆動開発」の終了時の門
+    // 利用枠: 残りが少ない時に伝える (発言時・道具の後) / 止める (子の起動前・終了時)
+    add('UserPromptSubmit', hookCommand('quota-hook.cjs')),
+    add('PostToolUse', hookCommand('quota-hook.cjs')),
+    add('PreToolUse', hookCommand('quota-gate.cjs'), 'Agent|Task'),
+    add('Stop', hookCommand('quota-gate.cjs')),
   ].some(Boolean);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');

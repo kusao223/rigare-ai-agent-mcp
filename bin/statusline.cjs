@@ -191,6 +191,23 @@ function payloadMetrics(payload) {
   if (rate !== null) out.push(`${heat(rate, 60, 85)}Rate:${rate}%${C.off}`);
   return out;
 }
+// 利用枠: 渡ってきた値をプロジェクトに控え (bin/quota.cjs)、状態を 1 語で返す。
+// 渡ってこない時・quota.cjs が無い時は null (状態を出さない)。控えに失敗しても表示は続ける。
+let Quota = null;
+try { Quota = require('./quota.cjs'); } catch { /* 無ければ利用枠は扱わない */ }
+function quotaLabel(payload) {
+  if (!Quota) return null;
+  try {
+    const snap = Quota.extract(payload);
+    if (!snap) return null;
+    const dir = sessionDir(payload);
+    if (dir) Quota.record(projectRoot(dir), snap);
+    const a = Quota.assess({ version: 1, latest: snap, history: [] });
+    if (a.state === 'unknown') return null;
+    const col = a.state === 'stop' ? C.red : a.state === 'save' ? C.byellow : C.bgreen;
+    return `${col}枠:${a.label}${C.off}`;
+  } catch { return null; }
+}
 // CPU 使用率: os.cpus() の積算 times を前回値と差分する (10 秒ごとに呼ばれる前提)
 function cpuPercent() {
   try {
@@ -435,6 +452,7 @@ function insideProject(dir) {
 }
 
 function main(payload) {
+  const quota = quotaLabel(payload);          // 表示の有無にかかわらず、控えはここで更新する
   const base = ccagiOutput(payload);
   const seg = segment(sessionDir(payload));
   if (!seg) return base;                                    // 版数が読めない
@@ -471,7 +489,7 @@ function main(payload) {
     lines.push('\u{1f527} ' + mcpSummary(dir));   // 版数は 1 行目にあるので重ねない
 
     // 4 行目: RAA の稼働指標 + セッションの指標 (文脈残量 / 費用 / レート)
-    const fourth = raaMetrics(dir).concat(payloadMetrics(payload));
+    const fourth = raaMetrics(dir).concat(payloadMetrics(payload), quota ? [quota] : []);
     if (fourth.length) lines.push('  ' + fourth.join(sep));
 
     // 5 行目: 計算機の状態
@@ -484,6 +502,9 @@ function main(payload) {
   const i = lines.findIndex(l => l.includes('MCP'));
   // 版数・接続先を MCP 行へ重ねて出さない (利用者指示 2026-12-14)。
   if (i >= 0) lines[i] = fixMcpLine(lines[i], sessionDir(payload)).replace(/\s+$/, '');
+  // 利用枠の状態は、レート (Rate:) のある行の末尾に足す
+  const j = quota ? lines.findIndex(l => l.includes('Rate:')) : -1;
+  if (j >= 0) lines[j] = `${lines[j].replace(/\s+$/, '')} ${C.dim}│${C.off} ${quota}`;
   return lines.join('\n');
 }
 

@@ -53,6 +53,25 @@ test('上限が 1 の時は、並列にならないことを伝えさせる。2 
   assert.equal(four.line, '究極並列実行: 同時に動かす上限は 4 (空きメモリ)');
 });
 
+test('利用枠の状態を指示文に 1 行入れる。読めない時は「不明」と書き、通常とは書かない', (t) => {
+  const save = H.compose({ limit: 2, reason: 'quota', quota: 'save' }, '/proj');
+  assert.equal(save.line, '究極並列実行: 同時に動かす上限は 2 (利用枠の残りが少ない)');
+  assert.match(save.text, /利用枠の状態: 節約/);
+  assert.match(H.compose({ limit: 4, reason: 'memory', quota: 'normal' }, '/proj').text, /利用枠の状態: 通常/);
+  const none = H.compose({ limit: 4, reason: 'memory' }, '/proj').text;
+  assert.match(none, /利用枠の状態: 不明/);
+  assert.doesNotMatch(none, /利用枠の状態: 通常/);
+  const GB = 1024 ** 3, roomy = { cores: 16, availBytes: 64 * GB, swapUsed: 0, swapTotal: 0 };
+  const dir = tmp(t);
+  const stop = H.handle({ prompt: '究極並列実行で', cwd: dir }, { root: dir, measure: () => ({ ...roomy }), quota: () => 'stop' });
+  assert.match(stop.hookSpecificOutput.additionalContext, /上限は 1 /);
+  assert.match(stop.hookSpecificOutput.additionalContext, /利用枠の状態: 停止/);
+  // 利用枠を読む所が失敗しても、準備は失敗にしない (不明として進む)
+  const broken = H.handle({ prompt: '究極並列実行で', cwd: dir }, { root: dir, measure: () => ({ ...roomy }), quota: () => { throw new Error('boom'); } });
+  assert.match(broken.hookSpecificOutput.additionalContext, /上限は 8 /);
+  assert.match(broken.hookSpecificOutput.additionalContext, /利用枠の状態: 不明/);
+});
+
 test('実測に失敗した時は、成功したと報告させず、失敗を記録する', (t) => {
   const dir = tmp(t);
   const out = H.handle({ prompt: '究極並列実行で', cwd: dir }, { root: dir, measure: () => { throw new Error('boom'); } });

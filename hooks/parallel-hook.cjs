@@ -13,7 +13,15 @@ const telemetry = require('./telemetry.cjs');
 
 const KEY = '究極並列実行';
 const NOT = /とは|って何|と言|という|しない|せず|やめ|禁止|不要|使わない|場合|したら/;
-const WHY = { cap: '全体の上限', cpu: 'コア数', memory: '空きメモリ', swap: 'スワップの使用量が多い', unreadable: '余力を読めなかった' };
+const Q = require('../bin/quota.cjs');
+const WHY = { cap: '全体の上限', cpu: 'コア数', memory: '空きメモリ', swap: 'スワップの使用量が多い', unreadable: '余力を読めなかった', quota: '利用枠の残りが少ない' };
+// 利用枠の状態ごとに、指示文へ足す 1 行。読めていない時は「通常」と書かない。
+const QUOTA_NOTE = {
+  normal: '利用枠の状態: 通常。',
+  save: '利用枠の状態: 節約 (残りが 20% 以下)。同時に動かす数は 2 までにしています。',
+  stop: '利用枠の状態: 停止 (残りが 5% 以下)。新しい作業を始める前に、残りが少ないことを利用者に伝えること。',
+  unknown: '利用枠の状態: 不明 (読めていません。上限は下げていません)。',
+};
 const CLI = path.join(__dirname, '..', 'bin', 'parallel.cjs');
 
 function triggered(prompt) {
@@ -28,6 +36,7 @@ function compose(lim, root) {
   const text = [
     `利用者が「${KEY}」を指示しました。次の手順で進めること。`,
     `この機械で同時に動かす上限は ${lim.limit} です (理由: ${WHY[lim.reason] || lim.reason})。同時に動かす数は、必ずこの上限以下にすること。`,
+    QUOTA_NOTE[lim.quota] || QUOTA_NOTE.unknown,
     ...(lim.limit === 1 ? ['上限が 1 なので、今は並列になりません。作業は 1 つずつ順に進め、そのことを利用者に伝えること。'] : []),
     '1. 計画を JSON ファイルに書く。形は {"failure":"abort","tasks":[{"id":"…","title":"…","dependencies":["…"],"minutes":数}]}。依存のキーは dependencies だけ。',
     '   "failure" は必須: "abort" (1 つ落ちたら残りを始めない) か "continue" (独立した作業は続ける) を選ぶ。',
@@ -45,7 +54,9 @@ function handle(input, deps = {}) {
   const root = deps.root || process.env.CLAUDE_PROJECT_DIR || (input && input.cwd) || process.cwd();
   try {
     if (!triggered(String((input && input.prompt) || ''))) { telemetry.record(root, 'parallel-hook', 'pass', 'idle'); return {}; }
-    const lim = P.computeLimit((deps.measure || P.measure)());
+    const m = (deps.measure || P.measure)();
+    try { m.quota = (deps.quota || (() => Q.status(root).state))(); } catch { /* 読めなければ不明として進む */ }
+    const lim = P.computeLimit(m);
     if (!lim.ok) throw new Error('limit');
     const { line, text } = compose(lim, root);
     telemetry.record(root, 'parallel-hook', 'pass', 'triggered');

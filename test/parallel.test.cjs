@@ -40,6 +40,38 @@ test('上限: 希望の数は上限以下の時だけ採用する。0・負・�
   }
 });
 
+test('上限: 利用枠の状態を入れる。節約は 2 まで、停止は 1。通常と不明は下げず、不明は不明と返す', () => {
+  const save = P.computeLimit({ ...roomy, quota: 'save' });
+  assert.deepEqual([save.limit, save.reason, save.quota], [2, 'quota', 'save']);
+  const stop = P.computeLimit({ ...roomy, quota: 'stop' });
+  assert.deepEqual([stop.limit, stop.reason, stop.quota], [1, 'quota', 'stop']);
+  const normal = P.computeLimit({ ...roomy, quota: 'normal' });
+  assert.deepEqual([normal.limit, normal.reason, normal.quota], [8, 'cap', 'normal']);
+  for (const q of [undefined, 'unknown', 'へんな値', 5]) {
+    const r = P.computeLimit({ ...roomy, quota: q });
+    assert.deepEqual([r.limit, r.quota], [8, 'unknown'], String(q));
+  }
+  // 機械の余力のほうが小さい時は、そちらが理由のまま
+  const tight = P.computeLimit({ ...roomy, cores: 2, quota: 'save' });
+  assert.deepEqual([tight.limit, tight.reason], [1, 'cpu']);
+  // 希望の数は、利用枠で下げた上限を超えられない
+  const over = P.computeLimit({ ...roomy, quota: 'save', want: 4 });
+  assert.deepEqual([over.limit, over.capped], [2, true]);
+});
+
+test('コマンド: limit は、今いるフォルダの利用枠の控えを読んで上限に入れ、状態を出す', (t) => {
+  const Q = require('../bin/quota.cjs');
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'raa-plimit-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const run = () => JSON.parse(spawnSync(process.execPath, [CLI, 'limit'], { cwd: dir, encoding: 'utf8' }).stdout);
+  assert.equal(run().quota.state, 'unknown');                      // 控えが無い → 不明 (下げない)
+  fs.mkdirSync(path.join(dir, '.raa-guard'));
+  Q.record(dir, { at: Math.floor(Date.now() / 1000), windows: { five_hour: { used: 97, resets_at: null } } });
+  const r = run();
+  assert.equal(r.quota.state, 'stop');
+  assert.equal(r.limit, 1);
+});
+
 test('実測: 読み取りの形を読める。読めない形は null を返す', () => {
   const vm = 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 1000.\nPages active: 5.\nPages inactive: 2000.\nPages speculative: 500.\n';
   assert.equal(P.parseVmStat(vm), 3500 * 16384);
