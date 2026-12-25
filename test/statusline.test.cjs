@@ -43,3 +43,46 @@ test('利用枠: 渡ってきた値を控え、状態を 1 語表示する。quo
   // 利用枠が渡ってこない時は、状態を出さない (通常とは言わない)
   assert.doesNotMatch(run({ cwd: pkg }), /枠:/);
 });
+
+test('MCP の一覧: claude mcp add で登録した分 (~/.claude.json) も出す。明るい白は使わない', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'raa-sl-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const pkg = path.join(root, 'pkg');
+  fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
+  fs.copyFileSync(path.join(SRC, 'bin', 'statusline.cjs'), path.join(pkg, 'bin', 'statusline.cjs'));
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'x', version: '9.9.9' }));
+  const raw = () => {
+    const r = spawnSync(process.execPath, [path.join(pkg, 'bin', 'statusline.cjs')], {
+      cwd: pkg, input: JSON.stringify({ cwd: pkg }), encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: root, RAA_STATUSLINE_SOLO: '1' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const plain = () => raw().replace(/\x1b\[[0-9;]*m/g, '');
+  // どこにも登録が無い
+  assert.match(plain(), /MCP \(なし\)/);
+  // 利用者全体 (claude mcp add --scope user) と、このフォルダだけの登録 (--scope local)
+  fs.writeFileSync(path.join(root, '.claude.json'), JSON.stringify({
+    mcpServers: { raa: { command: '/nonexistent-raa-test/bin/raa', args: ['mcp'] } },
+    projects: {
+      [fs.realpathSync(pkg)]: { mcpServers: { 'local-one': { command: '/nonexistent-raa-test/local-one' } } },
+      '/some/other/project': { mcpServers: { elsewhere: { command: '/nonexistent-raa-test/elsewhere' } } },
+    },
+  }));
+  let out = plain();
+  assert.doesNotMatch(out, /MCP \(なし\)/);
+  assert.match(out, /MCP .*raa/);
+  assert.match(out, /local-one/);
+  assert.doesNotMatch(out, /elsewhere/);            // ほかのフォルダの登録は出さない
+  // プロジェクトの .mcp.json の分も、今までどおり出す
+  fs.writeFileSync(path.join(pkg, '.mcp.json'), JSON.stringify({ mcpServers: { 'proj-one': { command: '/nonexistent-raa-test/proj-one' } } }));
+  out = plain();
+  assert.match(out, /proj-one/);
+  assert.match(out, /raa/);
+  // 壊れた ~/.claude.json でも落ちない
+  fs.writeFileSync(path.join(root, '.claude.json'), '{ broken');
+  assert.match(plain(), /proj-one/);
+  // 明るい背景で読めなくなる明るい白 (97m) を使わない
+  assert.equal(raw().includes('\x1b[97m'), false);
+});

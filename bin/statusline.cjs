@@ -20,7 +20,8 @@ const IS_WIN = process.platform === 'win32';
 const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m',
             red: '\x1b[31m', magenta: '\x1b[35m', blue: '\x1b[34m', off: '\x1b[0m',
             // 明るい系。暗い灰色 (dim) は区切り記号だけに使い、読む情報には使わない。
-            white: '\x1b[97m', bgreen: '\x1b[92m', bcyan: '\x1b[96m',
+            // white は端末の標準の文字色の太字。明るい白 (97m) は明るい背景の端末で読めなくなる。
+            white: '\x1b[1m', bgreen: '\x1b[92m', bcyan: '\x1b[96m',
             byellow: '\x1b[93m', bblue: '\x1b[94m', bmagenta: '\x1b[95m' };
 
 // ---- 小道具 ----
@@ -132,14 +133,42 @@ function mcpServersAt(start) {
   }
   return [];
 }
+function mcpEntries(servers) {
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return [];
+  return Object.entries(servers).map(([name, v]) => ({
+    name, command: String((v || {}).command || ''),
+    args: Array.isArray((v || {}).args) ? (v || {}).args.map(String) : [],
+  }));
+}
+// `claude mcp add` で登録した MCP。Claude Code は ~/.claude.json に置く (読むだけ)。
+//   利用者全体 (--scope user)      : mcpServers
+//   このフォルダだけ (--scope local): projects[<フォルダ>].mcpServers
+function mcpServersUser(dir) {
+  const j = readJson(process.env.RAA_CLAUDE_JSON || path.join(os.homedir(), '.claude.json'));
+  if (!j || typeof j !== 'object') return [];
+  const out = [];
+  const projects = j.projects && typeof j.projects === 'object' ? j.projects : {};
+  const keys = new Set();
+  for (const d of [process.cwd(), dir].filter(Boolean)) {
+    keys.add(d); keys.add(path.resolve(d));
+    try { keys.add(fs.realpathSync(d)); } catch { /* 無いフォルダ */ }
+  }
+  for (const key of keys) out.push(...mcpEntries((projects[key] || {}).mcpServers));
+  out.push(...mcpEntries(j.mcpServers));
+  return out;
+}
 // CCAGI SDK は実行時 cwd の .mcp.json を読む。payload の dir と食い違うことが
 // あるので両方から集め、cwd 側を優先する (同名は cwd 側を採用)。
+// その後ろに、claude mcp add で登録した分を足す (同名はプロジェクト側を採用)。
 function mcpServers(dir) {
   const out = [];
   for (const start of [process.cwd(), dir].filter(Boolean)) {
     for (const s of mcpServersAt(start)) {
       if (!out.some(x => x.name === s.name)) out.push(s);
     }
+  }
+  for (const s of mcpServersUser(dir)) {
+    if (!out.some(x => x.name === s.name)) out.push(s);
   }
   return out;
 }
