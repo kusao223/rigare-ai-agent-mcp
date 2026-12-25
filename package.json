@@ -1,6 +1,6 @@
 {
   "name": "@mgf/rigare-ai-agent",
-  "version": "11.14.0",
+  "version": "11.15.0",
   "description": "Rigare AI Agent public signed MCP bridge (Windows / macOS / Linux)",
   "bin": {
     "raa": "bin/raa.cjs",

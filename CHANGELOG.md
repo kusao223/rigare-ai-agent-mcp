@@ -1,5 +1,16 @@
 # 変更履歴
 
+## 11.15.0 (2026-12-25)
+
+版数表示 (Claude Code の statusLine) の設定を、導入コマンドが自動で入れる。
+
+- `raa setup`・`raa activate`・`raa init` が、利用者全体の設定 (`~/.claude/settings.json`) に
+  `"statusLine": {"type":"command","command":"raa-statusline"}` を入れる (`bin/statusline-setup.cjs`)。
+- 別の statusLine が設定されている時は、元の設定ファイルを `settings.json.before-raa-statusline` に控えてから置き換える。
+- すでに Rigare AI Agent の表示なら何もしない。読めない設定ファイルには触らない。失敗しても導入は止めない。
+- `--no-statusline` を付けると入れない。
+- `raa-upgrade` は更新の後に `raa setup` を実行するので、導入済みの端末にも更新だけで入る。Claude Code を開き直すと表示される。
+
 ## 11.14.0 (2026-12-25)
 
 利用枠に合わせて動きを変える仕組み。**版数表示 (`raa-statusline`) の設定と、`raa init` の両方が要る。**

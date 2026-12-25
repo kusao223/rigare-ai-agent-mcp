@@ -194,11 +194,22 @@ Limits: the parent agent's own tools are never blocked — only child agents sta
 verified; where it does not, the state stays "unknown". The content of the resume note is written
 by the agent and is not checked.
 
-## Status line (optional)
+## Status line (set automatically)
 
 `raa-statusline` renders the Rigare AI Agent version and the device state in the Claude Code
-status line. Add it to `~/.claude/settings.json` (`%USERPROFILE%\.claude\settings.json`
-on Windows):
+status line.
+
+**From 11.15.0, `raa setup`, `raa activate` and `raa init` set it for you** in
+`~/.claude/settings.json` (`%USERPROFILE%\.claude\settings.json` on Windows). `raa-upgrade` runs
+`raa setup`, so an existing installation gets it on upgrade. Reopen Claude Code to see it.
+
+- If another status line is configured, the original settings file is first copied to
+  `settings.json.before-raa-statusline`, then the entry is replaced.
+- An existing Rigare AI Agent status line is left as it is. A settings file that cannot be read
+  is not touched, and a failure never stops the installation.
+- Pass `--no-statusline` to skip it.
+
+To set it by hand instead:
 
 ```json
 {

@@ -90,7 +90,7 @@ if (!args.length || args[0] === '--help') {
   require('./upgrade.cjs')(args.slice(1)).then(code => process.exit(code));
 } else if (args[0] === 'setup') {
   requireNode();
-  if (args.length !== 1) { console.error('Usage: raa setup'); process.exit(2); }
+  if (args.filter(a => a !== '--no-statusline').length !== 1) { console.error('Usage: raa setup [--no-statusline]'); process.exit(2); }
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // Windows の NTFS では POSIX モードが無効。失敗しても処理を止めない。
   try { fs.chmodSync(home, 0o700); } catch (e) { /* Windows: 権限は ACL 管理 */ }
@@ -104,11 +104,12 @@ if (!args.length || args[0] === '--help') {
     run(py.cmd, py.pre.concat(['-m', 'venv', venv]));
   }
   run(venvPython, ['-m', 'pip', 'install', '-r', path.join(root, 'client', 'requirements.txt')]);
+  require('./statusline-setup.cjs').run(args);   // 版数表示を自動で入れる (--no-statusline で省ける)
   console.log('Rigare AI Agent dependencies ready. Next: raa activate');
 } else if (args[0] === 'init') {
   // プロジェクトにフックを導入する: 作業開始の宣言、「究極並列実行」の入口、「テスト駆動開発」の入口と門。
   // あわせて /raa-upgrade のコマンドファイルを置く。
-  const target = path.resolve(args[1] || process.cwd());
+  const target = path.resolve(args.slice(1).filter(a => a !== '--no-statusline')[0] || process.cwd());
   const dir = path.join(target, '.claude');
   const file = path.join(dir, 'settings.json');
   const hooksDir = path.join(root, 'hooks');
@@ -161,12 +162,14 @@ if (!args.length || args[0] === '--help') {
   console.log('Rigare AI Agent: ' + (added ? 'installed' : 'already present') + ' the hooks (declaration / 究極並列実行 / テスト駆動開発)');
   console.log('  settings: ' + file);
   console.log('  /raa-upgrade: ' + upgradeFile + (wroteUpgrade ? '' : ' (already present)'));
+  require('./statusline-setup.cjs').run(args);   // 版数表示を自動で入れる (--no-statusline で省ける)
   console.log('  次に Claude Code をこのフォルダで開き直すと有効になります。');
 } else if (args[0] === 'activate') {
   // 端末登録。run() は失敗時に exit するので、次の行に来た = 登録が通った。
   requireNode();
   if (!fs.existsSync(venvPython)) { console.error('Run raa setup first.'); process.exit(1); }
-  run(venvPython, [path.join(root, 'client', 'raa_client.py')].concat(args.filter(a => a !== '--no-skills')));
+  run(venvPython, [path.join(root, 'client', 'raa_client.py')].concat(args.filter(a => a !== '--no-skills' && a !== '--no-statusline')));
+  require('./statusline-setup.cjs').run(args);   // 版数表示を自動で入れる (--no-statusline で省ける)
   // 正式に導入されたので、スキルの呼び出し口を利用者全体 (~/.claude/skills) に置く。
   // 置かれるのは名前・説明・呼び出し方だけ。手順の本文と合否の基準はサーバーに残る。
   if (!args.includes('--no-skills')) {
