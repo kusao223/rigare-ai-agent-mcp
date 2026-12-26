@@ -24,6 +24,41 @@ const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[3
             white: '\x1b[1m', bgreen: '\x1b[92m', bcyan: '\x1b[96m',
             byellow: '\x1b[93m', bblue: '\x1b[94m', bmagenta: '\x1b[95m' };
 
+// ---- 明るい背景 / 暗い背景 ----
+// 上の色は暗い背景向け。明るい背景では明るい系の色が薄くて読めないので、濃い色に差し替える。
+// 判定の順: RAA_STATUSLINE_THEME (light|dark) > Claude Code のテーマ設定 > 端末が知らせる背景色 (COLORFGBG) > 暗い背景。
+// 設定ファイルは読むだけ。
+function lightTheme() {
+  try {
+    const forced = String(process.env.RAA_STATUSLINE_THEME || '').trim().toLowerCase();
+    if (forced === 'light') return true;
+    if (forced === 'dark') return false;
+    const files = [process.env.RAA_CLAUDE_JSON || path.join(os.homedir(), '.claude.json'),
+                   path.join(os.homedir(), '.claude', 'settings.json')];
+    for (const file of files) {
+      const j = readJson(file);
+      const theme = j && typeof j.theme === 'string' ? j.theme.toLowerCase() : '';
+      if (theme.includes('light')) return true;
+      if (theme.includes('dark')) return false;
+    }
+    const m = /(?:^|;)(\d+)$/.exec(String(process.env.COLORFGBG || '').trim());
+    if (m) return m[1] === '7' || m[1] === '15';
+  } catch { /* 判定できなければ暗い背景として扱う */ }
+  return false;
+}
+if (lightTheme()) {
+  const deep = (n) => `\x1b[38;5;${n}m`;
+  Object.assign(C, {
+    dim: deep(245),
+    green: deep(28), bgreen: deep(28),
+    cyan: deep(30), bcyan: deep(30),
+    yellow: deep(130), byellow: deep(130),
+    blue: deep(25), bblue: deep(25),
+    magenta: deep(127), bmagenta: deep(127),
+    red: deep(160),
+  });
+}
+
 // ---- 小道具 ----
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }

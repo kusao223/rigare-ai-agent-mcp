@@ -86,3 +86,48 @@ test('MCP の一覧: claude mcp add で登録した分 (~/.claude.json) も出�
   // 明るい背景で読めなくなる明るい白 (97m) を使わない
   assert.equal(raw().includes('\x1b[97m'), false);
 });
+
+test('色: Claude Code のテーマが light の時は濃い色、それ以外は今までの明るい色', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'raa-sl-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const pkg = path.join(root, 'pkg');
+  fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
+  fs.copyFileSync(path.join(SRC, 'bin', 'statusline.cjs'), path.join(pkg, 'bin', 'statusline.cjs'));
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'x', version: '9.9.9' }));
+  const raw = (env) => {
+    const r = spawnSync(process.execPath, [path.join(pkg, 'bin', 'statusline.cjs')], {
+      cwd: pkg, input: JSON.stringify({ cwd: pkg, model: { display_name: 'M' } }), encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: root, RAA_STATUSLINE_SOLO: '1', ...(env || {}) },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const BRIGHT = /\x1b\[9[0-7]m/;                    // 明るい系 (暗い背景向け)
+  const DEEP = /\x1b\[38;5;\d+m/;                    // 濃い色 (明るい背景向け)
+  const isLight = (out) => DEEP.test(out) && !BRIGHT.test(out);
+  const isDark = (out) => BRIGHT.test(out) && !DEEP.test(out);
+  // テーマの設定が無い: 今までどおり
+  assert.ok(isDark(raw()));
+  // ~/.claude.json の theme
+  fs.writeFileSync(path.join(root, '.claude.json'), JSON.stringify({ theme: 'light' }));
+  assert.ok(isLight(raw()));
+  fs.writeFileSync(path.join(root, '.claude.json'), JSON.stringify({ theme: 'light-daltonized' }));
+  assert.ok(isLight(raw()));
+  fs.writeFileSync(path.join(root, '.claude.json'), JSON.stringify({ theme: 'dark' }));
+  assert.ok(isDark(raw()));
+  // ~/.claude/settings.json の theme
+  fs.rmSync(path.join(root, '.claude.json'));
+  fs.mkdirSync(path.join(root, '.claude'));
+  fs.writeFileSync(path.join(root, '.claude', 'settings.json'), JSON.stringify({ theme: 'light' }));
+  assert.ok(isLight(raw()));
+  // 環境変数での指定は、設定より優先する
+  assert.ok(isDark(raw({ RAA_STATUSLINE_THEME: 'dark' })));
+  fs.rmSync(path.join(root, '.claude'), { recursive: true });
+  assert.ok(isLight(raw({ RAA_STATUSLINE_THEME: 'light' })));
+  // 端末が背景色を知らせている時 (COLORFGBG の末尾が 7 か 15 = 明るい背景)
+  assert.ok(isLight(raw({ COLORFGBG: '0;15' })));
+  assert.ok(isDark(raw({ COLORFGBG: '15;0' })));
+  // 色を除いた文面は、どちらでも同じ
+  const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/CPU:\d+%|RAM:[0-9./]+G|DISK:\d+G|\d+°C/g, '');
+  assert.equal(strip(raw({ RAA_STATUSLINE_THEME: 'light' })), strip(raw({ RAA_STATUSLINE_THEME: 'dark' })));
+});

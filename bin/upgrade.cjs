@@ -32,6 +32,17 @@ async function latestTag() {
   return versions[0];
 }
 
+// 更新の後の `raa setup` を、誰として実行するか。
+// sudo で実行された時に root のまま動かすと、Python の環境 (~/.raa-npm) が root の持ち物になり、
+// ふだんの利用者からは読めなくなる。元の利用者に戻して実行する。
+function setupCommand(env, uid) {
+  const user = String((env || {}).SUDO_USER || '');
+  if (uid === 0 && user !== 'root' && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(user)) {
+    return { command: 'sudo', args: ['-u', user, '-H', 'raa', 'setup'], shell: false };
+  }
+  return { command: 'raa setup', args: [], shell: true };
+}
+
 module.exports = async function upgrade(argv) {
   const checkOnly = argv.includes('--check');
   const current = 'v' + require('../package.json').version;
@@ -60,10 +71,12 @@ module.exports = async function upgrade(argv) {
     return 1;
   }
   console.log('Rigare AI Agent: preparing dependencies (raa setup)');
-  if (spawnSync('raa setup', { stdio: 'inherit', shell: true }).status !== 0) {
-    console.error('Rigare AI Agent: could not run "raa setup" automatically. Run it yourself.');
+  const setup = setupCommand(process.env, typeof process.getuid === 'function' ? process.getuid() : -1);
+  if (spawnSync(setup.command, setup.args, { stdio: 'inherit', shell: setup.shell }).status !== 0) {
+    console.error('Rigare AI Agent: could not run "raa setup" automatically. Run it yourself (without sudo).');
     return 1;
   }
   console.log('Rigare AI Agent: upgraded to ' + latest + '. The device registration is kept.');
   return 0;
 };
+module.exports.setupCommand = setupCommand;

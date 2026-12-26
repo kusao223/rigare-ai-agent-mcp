@@ -1,5 +1,16 @@
 # 変更履歴
 
+## 11.15.2 (2026-12-27)
+
+- **版数表示の色を、明るい背景と暗い背景で切り替える。** 明るい背景では、明るい系の色が薄くて読めなかった。
+  判定の順は、環境変数 `RAA_STATUSLINE_THEME` (`light` か `dark`) → Claude Code のテーマ設定
+  (`~/.claude.json` と `~/.claude/settings.json` の `theme`。読むだけ) → 端末が知らせる背景色 (`COLORFGBG`) → 暗い背景。
+  Claude Code のテーマが暗いまま端末の背景だけを明るくしている時は、`RAA_STATUSLINE_THEME=light` を指定する。
+- **`sudo raa-upgrade` の後に `raa mcp` が「Run raa setup first」になる不具合を直した。**
+  更新の後の `raa setup` を root のまま実行していたため、Python の環境 (`~/.raa-npm`) が root の持ち物になっていた。
+  sudo で実行された時は、元の利用者で `raa setup` を実行する。
+  すでにこの状態になっている時は、`sudo chown -R $(whoami) ~/.raa-npm ~/.claude` の後に、sudo なしで `raa setup` を実行する。
+
 ## 11.15.1 (2026-12-25)
 
 版数表示の不具合を 2 件直した。
