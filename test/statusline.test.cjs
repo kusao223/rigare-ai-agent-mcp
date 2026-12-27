@@ -115,6 +115,7 @@ test('色: Claude Code のテーマが light の時は濃い色、それ以外�
   assert.ok(isLight(raw()));
   fs.writeFileSync(path.join(root, '.claude.json'), JSON.stringify({ theme: 'dark' }));
   assert.ok(isDark(raw()));
+  assert.ok(isLight(raw({ COLORFGBG: '0;15' })));    // 端末が知らせる背景色は、テーマの設定より優先する
   // ~/.claude/settings.json の theme
   fs.rmSync(path.join(root, '.claude.json'));
   fs.mkdirSync(path.join(root, '.claude'));

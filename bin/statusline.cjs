@@ -26,13 +26,18 @@ const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[3
 
 // ---- 明るい背景 / 暗い背景 ----
 // 上の色は暗い背景向け。明るい背景では明るい系の色が薄くて読めないので、濃い色に差し替える。
-// 判定の順: RAA_STATUSLINE_THEME (light|dark) > Claude Code のテーマ設定 > 端末が知らせる背景色 (COLORFGBG) > 暗い背景。
-// 設定ファイルは読むだけ。
+// 判定の順: RAA_STATUSLINE_THEME (light|dark) > 端末の実際の背景色 (term-theme.cjs) > 端末が知らせる背景色 (COLORFGBG)
+//           > Claude Code のテーマ設定 > 暗い背景。設定ファイルは読むだけ。
 function lightTheme() {
   try {
     const forced = String(process.env.RAA_STATUSLINE_THEME || '').trim().toLowerCase();
     if (forced === 'light') return true;
     if (forced === 'dark') return false;
+    let actual = null;
+    try { actual = require('./term-theme.cjs').detect(); } catch { /* 部品が無くても続ける */ }
+    if (actual) return actual === 'light';
+    const m = /(?:^|;)(\d+)$/.exec(String(process.env.COLORFGBG || '').trim());
+    if (m) return m[1] === '7' || m[1] === '15';
     const files = [process.env.RAA_CLAUDE_JSON || path.join(os.homedir(), '.claude.json'),
                    path.join(os.homedir(), '.claude', 'settings.json')];
     for (const file of files) {
@@ -41,8 +46,6 @@ function lightTheme() {
       if (theme.includes('light')) return true;
       if (theme.includes('dark')) return false;
     }
-    const m = /(?:^|;)(\d+)$/.exec(String(process.env.COLORFGBG || '').trim());
-    if (m) return m[1] === '7' || m[1] === '15';
   } catch { /* 判定できなければ暗い背景として扱う */ }
   return false;
 }
